@@ -52,7 +52,7 @@ export default function HomeScreen() {
   const colors = useColors();
   const router = useRouter();
   const { expenses, loading, syncing, isCloud, getExpensesByPeriod, getTotalByPeriod, getExpensesByDay } = useExpenses();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, refresh } = useAuth();
 
   const { start, end } = getMonthRange();
   const totalMonth = getTotalByPeriod(start, end);
@@ -229,7 +229,7 @@ export default function HomeScreen() {
                   </View>
                 ) : (
                   <TouchableOpacity
-                    onPress={startOAuthLogin}
+                    onPress={() => startOAuthLogin(() => { refresh(); })}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",

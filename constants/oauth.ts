@@ -1,8 +1,9 @@
 import * as Linking from "expo-linking";
+import * as WebBrowser from "expo-web-browser";
 import * as ReactNative from "react-native";
+import * as Auth from "@/lib/_core/auth";
 
 // Extract scheme from bundle ID (last segment timestamp, prefixed with "manus")
-// e.g., "space.manus.my.app.t20240115103045" -> "manus20240115103045"
 const bundleId = "space.manus.expense.tracker.t20260422201901";
 const timestamp = bundleId.split(".").pop()?.replace(/^t/, "") ?? "";
 const schemeFromBundleId = `manus${timestamp}`;
@@ -26,26 +27,18 @@ export const API_BASE_URL = env.apiBaseUrl;
 
 /**
  * Get the API base URL, deriving from current hostname if not set.
- * Metro runs on 8081, API server runs on 3000.
- * URL pattern: https://PORT-sandboxid.region.domain
  */
 export function getApiBaseUrl(): string {
-  // If API_BASE_URL is set, use it
   if (API_BASE_URL) {
     return API_BASE_URL.replace(/\/$/, "");
   }
-
-  // On web, derive from current hostname by replacing port 8081 with 3000
   if (ReactNative.Platform.OS === "web" && typeof window !== "undefined" && window.location) {
     const { protocol, hostname } = window.location;
-    // Pattern: 8081-sandboxid.region.domain -> 3000-sandboxid.region.domain
     const apiHostname = hostname.replace(/^8081-/, "3000-");
     if (apiHostname !== hostname) {
       return `${protocol}//${apiHostname}`;
     }
   }
-
-  // Fallback to empty (will use relative URL)
   return "";
 }
 
@@ -94,38 +87,130 @@ export const getLoginUrl = () => {
 /**
  * Start OAuth login flow.
  *
- * On native platforms (iOS/Android), open the system browser directly so
- * the OAuth callback returns via deep link to the app.
+ * On native (iOS/Android): uses WebBrowser.openAuthSessionAsync which opens an
+ * in-app browser session (ASWebAuthenticationSession on iOS, Chrome Custom Tabs on Android).
+ * This correctly handles the deep link callback even in Expo Go.
  *
- * On web, this simply redirects to the login URL.
+ * On web: redirects to the login URL.
  *
- * @returns Always null, the callback is handled via deep link.
+ * Returns the authenticated user info if successful, null otherwise.
  */
-export async function startOAuthLogin(): Promise<string | null> {
+export async function startOAuthLogin(onSuccess?: () => void): Promise<string | null> {
   const loginUrl = getLoginUrl();
 
   if (ReactNative.Platform.OS === "web") {
-    // On web, just redirect
     if (typeof window !== "undefined") {
       window.location.href = loginUrl;
     }
     return null;
   }
 
-  const supported = await Linking.canOpenURL(loginUrl);
-  if (!supported) {
-    console.warn("[OAuth] Cannot open login URL: URL scheme not supported");
-    // 可考虑抛出错误或返回错误状态，让调用方处理
-    return null;
-  }
+  // Native: use openAuthSessionAsync for proper in-app auth session
+  const redirectUri = getRedirectUri();
+  console.log("[OAuth] Starting auth session with URL:", loginUrl);
+  console.log("[OAuth] Redirect URI:", redirectUri);
 
   try {
-    await Linking.openURL(loginUrl);
+    const result = await WebBrowser.openAuthSessionAsync(loginUrl, redirectUri);
+    console.log("[OAuth] Auth session result:", result);
+
+    if (result.type === "success" && result.url) {
+      // Parse the callback URL to extract session token and user info
+      await handleNativeCallback(result.url);
+      if (onSuccess) onSuccess();
+    } else {
+      console.log("[OAuth] Auth session cancelled or failed:", result.type);
+    }
   } catch (error) {
-    console.error("[OAuth] Failed to open login URL:", error);
-    // 可考虑抛出错误让调用方处理
+    console.error("[OAuth] openAuthSessionAsync error:", error);
   }
 
-  // The OAuth callback will reopen the app via deep link.
   return null;
+}
+
+/**
+ * Parse the OAuth callback URL and store session token + user info.
+ */
+async function handleNativeCallback(callbackUrl: string): Promise<void> {
+  console.log("[OAuth] Handling native callback URL:", callbackUrl);
+  try {
+    let sessionToken: string | null = null;
+    let userBase64: string | null = null;
+    let code: string | null = null;
+    let state: string | null = null;
+
+    // Parse URL params
+    try {
+      const url = new URL(callbackUrl);
+      sessionToken = url.searchParams.get("sessionToken");
+      userBase64 = url.searchParams.get("user");
+      code = url.searchParams.get("code");
+      state = url.searchParams.get("state");
+    } catch {
+      // Fallback: regex parsing for custom scheme URLs
+      const match = callbackUrl.match(/[?&]([^=]+)=([^&]+)/g);
+      if (match) {
+        match.forEach((param) => {
+          const [key, value] = param.substring(1).split("=");
+          const decoded = decodeURIComponent(value);
+          if (key === "sessionToken") sessionToken = decoded;
+          if (key === "user") userBase64 = decoded;
+          if (key === "code") code = decoded;
+          if (key === "state") state = decoded;
+        });
+      }
+    }
+
+    if (sessionToken) {
+      console.log("[OAuth] Session token found, storing...");
+      await Auth.setSessionToken(sessionToken);
+
+      if (userBase64) {
+        try {
+          const userJson =
+            typeof atob !== "undefined"
+              ? atob(userBase64)
+              : Buffer.from(userBase64, "base64").toString("utf-8");
+          const userData = JSON.parse(userJson);
+          const userInfo: Auth.User = {
+            id: userData.id,
+            openId: userData.openId,
+            name: userData.name,
+            email: userData.email,
+            loginMethod: userData.loginMethod,
+            lastSignedIn: new Date(userData.lastSignedIn || Date.now()),
+          };
+          await Auth.setUserInfo(userInfo);
+          console.log("[OAuth] User info stored:", userInfo.name);
+        } catch (err) {
+          console.error("[OAuth] Failed to parse user data:", err);
+        }
+      }
+      console.log("[OAuth] Native authentication successful");
+    } else if (code && state) {
+      // Exchange code for session token
+      console.log("[OAuth] Exchanging code for session token...");
+      const apiModule = await import("@/lib/_core/api");
+      const result = await apiModule.exchangeOAuthCode(code, state);
+      if (result?.sessionToken) {
+        await Auth.setSessionToken(result.sessionToken);
+        if (result.user) {
+          const userInfo: Auth.User = {
+            id: result.user.id,
+            openId: result.user.openId,
+            name: result.user.name,
+            email: result.user.email,
+            loginMethod: result.user.loginMethod,
+            lastSignedIn: new Date(result.user.lastSignedIn || Date.now()),
+          };
+          await Auth.setUserInfo(userInfo);
+        }
+        console.log("[OAuth] Code exchange successful");
+      }
+    } else {
+      console.warn("[OAuth] No sessionToken or code found in callback URL");
+    }
+  } catch (err) {
+    console.error("[OAuth] Error handling native callback:", err);
+  }
 }

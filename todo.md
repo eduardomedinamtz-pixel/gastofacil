@@ -130,3 +130,8 @@
 - [x] Diagnosticar por qué los datos locales del móvil no se migran a la nube al hacer login
 - [x] Corregir el flujo de migración de AsyncStorage → PostgreSQL (eliminada llave de bloqueo permanente)
 - [x] Verificar que la sincronización bidireccional funcione correctamente
+
+## Bug: Botón "Activar Nube" no aparece en móvil
+- [x] Revisar cómo se muestra el botón "Activar nube" en index.tsx
+- [x] Verificar que el flujo OAuth funcione en Expo Go (deep link callback)
+- [x] Corregir el flujo de login en móvil usando openAuthSessionAsync (in-app browser)
