@@ -14,6 +14,7 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { DatePicker } from "@/components/date-picker";
+import { todayLocal } from "@/lib/date-utils";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
 import {
@@ -43,7 +44,7 @@ export default function EditExpenseScreen() {
     expense?.paymentMethod ?? "cash"
   );
   const [date, setDate] = useState(
-    expense?.date ?? new Date().toISOString().split("T")[0]
+    expense?.date ?? todayLocal()
   );
   const [receiptImage, setReceiptImage] = useState<string | null>(
     expense?.receiptImageUrl ?? null

@@ -60,6 +60,40 @@ describe("payment-methods", () => {
   });
 });
 
+describe("date-utils", () => {
+  it("todayLocal should return YYYY-MM-DD format", async () => {
+    const { todayLocal } = await import("../lib/date-utils");
+    const today = todayLocal();
+    expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("parseLocalDate should parse YYYY-MM-DD without UTC shift", async () => {
+    const { parseLocalDate } = await import("../lib/date-utils");
+    const date = parseLocalDate("2026-04-21");
+    // Should be April 21, not April 20 (UTC shift)
+    expect(date.getFullYear()).toBe(2026);
+    expect(date.getMonth()).toBe(3); // 0-indexed, April = 3
+    expect(date.getDate()).toBe(21);
+  });
+
+  it("formatLocalDate should return correct local date string", async () => {
+    const { formatLocalDate } = await import("../lib/date-utils");
+    const date = new Date(2026, 3, 21, 12, 0, 0); // April 21, 2026 local noon
+    expect(formatLocalDate(date)).toBe("2026-04-21");
+  });
+
+  it("daysAgo(0) should equal todayLocal", async () => {
+    const { daysAgo, todayLocal } = await import("../lib/date-utils");
+    expect(daysAgo(0)).toBe(todayLocal());
+  });
+
+  it("lastNDays should return correct count", async () => {
+    const { lastNDays } = await import("../lib/date-utils");
+    expect(lastNDays(7)).toHaveLength(7);
+    expect(lastNDays(30)).toHaveLength(30);
+  });
+});
+
 describe("expense calculations", () => {
   const mockExpenses: Expense[] = [
     { id: "1", amount: 100, description: "Lunch", categoryId: "food", date: "2026-04-01", createdAt: "2026-04-01T12:00:00Z", paymentMethod: "cash" },

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useState, useMemo } from "react";
+import { todayLocal, firstDayOfCurrentMonth, firstDayOfCurrentYear, daysAgo, formatLocalDate, parseLocalDate } from "@/lib/date-utils";
 import {
   View,
   Text,
@@ -20,19 +21,14 @@ type ViewMode = "category" | "day";
 type Period = "week" | "month" | "year";
 
 function getPeriodRange(period: Period): { start: string; end: string; label: string } {
-  const now = new Date();
-  const end = now.toISOString().split("T")[0];
+  const end = todayLocal();
 
   if (period === "week") {
-    const start = new Date(now);
-    start.setDate(now.getDate() - 6);
-    return { start: start.toISOString().split("T")[0], end, label: "Últimos 7 días" };
+    return { start: daysAgo(6), end, label: "Últimos 7 días" };
   } else if (period === "month") {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    return { start: start.toISOString().split("T")[0], end, label: "Este mes" };
+    return { start: firstDayOfCurrentMonth(), end, label: "Este mes" };
   } else {
-    const start = new Date(now.getFullYear(), 0, 1);
-    return { start: start.toISOString().split("T")[0], end, label: "Este año" };
+    return { start: firstDayOfCurrentYear(), end, label: "Este año" };
   }
 }
 
@@ -173,7 +169,7 @@ export default function DashboardScreen() {
     const endDate = new Date(end + "T12:00:00");
 
     while (current <= endDate) {
-      days.push(current.toISOString().split("T")[0]);
+      days.push(formatLocalDate(current));
       current.setDate(current.getDate() + 1);
     }
 
@@ -185,14 +181,14 @@ export default function DashboardScreen() {
         monthGroups[month] = (monthGroups[month] ?? 0) + (dayTotals[day] ?? 0);
       }
       return Object.entries(monthGroups).map(([month, value]) => ({
-        label: new Date(month + "-15").toLocaleDateString("es-MX", { month: "short" }),
+        label: parseLocalDate(month + "-15").toLocaleDateString("es-MX", { month: "short" }),
         value,
         color: colors.primary,
       }));
     }
 
     return days.map((day) => ({
-      label: new Date(day + "T12:00:00").toLocaleDateString("es-MX", { weekday: "narrow", day: "numeric" }),
+      label: parseLocalDate(day).toLocaleDateString("es-MX", { weekday: "narrow", day: "numeric" }),
       value: dayTotals[day] ?? 0,
       color: colors.primary,
     }));

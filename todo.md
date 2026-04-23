@@ -79,3 +79,7 @@
 - [x] Implementar selector de calendario visual en formulario de agregar
 - [x] Implementar selector de calendario visual en formulario de editar
 - [x] Asegurar que el OCR use la fecha del recibo (no la de hoy) cuando la detecta
+
+## Bug: Zona Horaria en Historial
+- [x] Corregir formateo de fecha en historial (new Date("YYYY-MM-DD") interpreta UTC, no local)
+- [x] Verificar que el mismo bug no afecte el Dashboard ni la pantalla Home

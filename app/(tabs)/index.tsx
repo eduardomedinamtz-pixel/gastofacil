@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { todayLocal, firstDayOfCurrentMonth, lastDayOfCurrentMonth, lastNDays, formatShortDate, parseLocalDate } from "@/lib/date-utils";
 import {
   View,
   Text,
@@ -16,23 +17,14 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 
 function getMonthRange() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   return {
-    start: start.toISOString().split("T")[0],
-    end: end.toISOString().split("T")[0],
+    start: firstDayOfCurrentMonth(),
+    end: lastDayOfCurrentMonth(),
   };
 }
 
 function getLast7Days() {
-  const days: string[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    days.push(d.toISOString().split("T")[0]);
-  }
-  return days;
+  return lastNDays(7);
 }
 
 function formatCurrency(amount: number) {
@@ -40,8 +32,7 @@ function formatCurrency(amount: number) {
 }
 
 function formatDate(dateStr: string) {
-  const date = new Date(dateStr + "T12:00:00");
-  return date.toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+  return formatShortDate(dateStr);
 }
 
 function getMonthName() {
@@ -225,7 +216,7 @@ export default function HomeScreen() {
                   {last7Days.map((day) => {
                     const total = dayTotals[day] ?? 0;
                     const height = Math.max((total / maxDayTotal) * 50, total > 0 ? 4 : 2);
-                    const dayLabel = new Date(day + "T12:00:00").toLocaleDateString("es-MX", { weekday: "narrow" });
+                    const dayLabel = parseLocalDate(day).toLocaleDateString("es-MX", { weekday: "narrow" });
                     return (
                       <View key={day} style={styles.barWrapper}>
                         <View

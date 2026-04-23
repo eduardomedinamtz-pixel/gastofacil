@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useState, useMemo } from "react";
+import { formatDisplayDate, formatShortDate } from "@/lib/date-utils";
 import {
   View,
   Text,
@@ -24,8 +25,7 @@ function formatCurrency(amount: number) {
 }
 
 function formatDate(dateStr: string) {
-  const date = new Date(dateStr + "T12:00:00");
-  return date.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
+  return formatDisplayDate(dateStr);
 }
 
 function groupByDate(expenses: Expense[]): { date: string; items: Expense[] }[] {

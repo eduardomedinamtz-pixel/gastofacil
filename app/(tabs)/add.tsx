@@ -21,6 +21,7 @@ import { IconSymbol } from "@/components/ui/icon-symbol";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { trpc } from "@/lib/trpc";
 import { DatePicker } from "@/components/date-picker";
+import { todayLocal } from "@/lib/date-utils";
 
 export default function AddExpenseScreen() {
   const colors = useColors();
@@ -31,7 +32,7 @@ export default function AddExpenseScreen() {
   const [description, setDescription] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>("other");
   const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>("cash");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const [date, setDate] = useState(todayLocal());
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -136,7 +137,7 @@ export default function AddExpenseScreen() {
       setDescription("");
       setSelectedCategory("other");
       setSelectedPayment("cash");
-      setDate(new Date().toISOString().split("T")[0]);
+      setDate(todayLocal());
       setReceiptImage(null);
       router.replace("/(tabs)");
     } catch {
