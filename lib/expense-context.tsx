@@ -5,7 +5,8 @@ import { trpc } from "./trpc";
 import { useAuth } from "@/hooks/use-auth";
 
 const STORAGE_KEY = "@gastofacil_expenses";
-const MIGRATED_KEY = "@gastofacil_migrated_v1";
+// Eliminamos la llave de migración para que siempre intente migrar al autenticarse
+// La deduplicación se hace por ID en el servidor
 
 interface ExpenseState {
   expenses: Expense[];
@@ -69,8 +70,9 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(expenseReducer, { expenses: [], loading: true, syncing: false });
   const { user, isAuthenticated } = useAuth();
   const isCloud = isAuthenticated && !!user;
+  const migrationAttemptedRef = useRef(false);
 
-  // tRPC queries/mutations (solo se usan cuando autenticado)
+  // tRPC queries/mutations
   const cloudQuery = trpc.expensesSync.getAll.useQuery(undefined, {
     enabled: isCloud,
     staleTime: 30_000,
@@ -87,73 +89,74 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isCloud]);
 
-  // Cuando llegan datos de la nube, actualizar estado
+  // Cuando llegan datos de la nube, actualizar estado y migrar si es necesario
   useEffect(() => {
-    if (isCloud && cloudQuery.data) {
-      const cloudExpenses: Expense[] = cloudQuery.data.map((r) => ({
-        id: r.id,
-        amount: r.amount,
-        currency: (r.currency as "MXN" | "USD") ?? "MXN",
-        amountMXN: r.amountMXN,
-        exchangeRate: r.exchangeRate,
-        description: r.description,
-        categoryId: r.categoryId as any,
-        date: r.date,
-        paymentMethod: (r.paymentMethod as any) ?? "cash",
-        receiptImageUrl: r.receiptImageUrl,
-        createdAt: new Date().toISOString(),
-      }));
-      dispatch({ type: "SET_EXPENSES", payload: cloudExpenses });
-      // Migrar datos locales a la nube (solo una vez)
+    if (!isCloud || !cloudQuery.data) return;
+
+    const cloudExpenses: Expense[] = cloudQuery.data.map((r) => ({
+      id: r.id,
+      amount: r.amount,
+      currency: (r.currency as "MXN" | "USD") ?? "MXN",
+      amountMXN: r.amountMXN,
+      exchangeRate: r.exchangeRate,
+      description: r.description,
+      categoryId: r.categoryId as any,
+      date: r.date,
+      paymentMethod: (r.paymentMethod as any) ?? "cash",
+      receiptImageUrl: r.receiptImageUrl,
+      createdAt: new Date().toISOString(),
+    }));
+
+    dispatch({ type: "SET_EXPENSES", payload: cloudExpenses });
+
+    // Intentar migración solo una vez por sesión
+    if (!migrationAttemptedRef.current) {
+      migrationAttemptedRef.current = true;
       migrateLocalToCloud(cloudExpenses);
     }
   }, [isCloud, cloudQuery.data]);
 
-  // Migrar datos locales a la nube la primera vez
+  // Migrar datos locales a la nube — sin llave de bloqueo permanente
+  // La deduplicación se hace comparando IDs con los que ya están en la nube
   const migrateLocalToCloud = async (cloudExpenses: Expense[]) => {
     try {
-      const alreadyMigrated = await AsyncStorage.getItem(MIGRATED_KEY);
-      if (alreadyMigrated) return;
-
       const stored = await AsyncStorage.getItem(STORAGE_KEY);
-      if (!stored) {
-        await AsyncStorage.setItem(MIGRATED_KEY, "1");
-        return;
-      }
+      if (!stored) return;
 
       const localExpenses: Expense[] = JSON.parse(stored);
-      if (localExpenses.length === 0) {
-        await AsyncStorage.setItem(MIGRATED_KEY, "1");
-        return;
-      }
+      if (localExpenses.length === 0) return;
 
-      // Solo migrar los que no existen en la nube
+      // Solo migrar los que NO existen en la nube (deduplicación por ID)
       const cloudIds = new Set(cloudExpenses.map((e) => e.id));
       const toMigrate = localExpenses.filter((e) => !cloudIds.has(e.id));
 
-      if (toMigrate.length > 0) {
-        dispatch({ type: "SET_SYNCING", payload: true });
-        await bulkCreateMutation.mutateAsync(
-          toMigrate.map((e) => ({
-            id: e.id,
-            amount: e.amount,
-            currency: e.currency ?? "MXN",
-            amountMXN: e.amountMXN ?? e.amount,
-            exchangeRate: e.exchangeRate,
-            description: e.description,
-            categoryId: e.categoryId,
-            date: e.date,
-            paymentMethod: e.paymentMethod ?? "cash",
-            receiptImageUrl: e.receiptImageUrl,
-          }))
-        );
-        dispatch({ type: "SET_SYNCING", payload: false });
-        cloudQuery.refetch();
-      }
+      if (toMigrate.length === 0) return;
 
-      await AsyncStorage.setItem(MIGRATED_KEY, "1");
+      console.log(`[Migration] Migrando ${toMigrate.length} gastos locales a la nube...`);
+      dispatch({ type: "SET_SYNCING", payload: true });
+
+      await bulkCreateMutation.mutateAsync(
+        toMigrate.map((e) => ({
+          id: e.id,
+          amount: e.amount,
+          currency: e.currency ?? "MXN",
+          amountMXN: e.amountMXN ?? e.amount,
+          exchangeRate: e.exchangeRate,
+          description: e.description,
+          categoryId: e.categoryId,
+          date: e.date,
+          paymentMethod: e.paymentMethod ?? "cash",
+          receiptImageUrl: e.receiptImageUrl,
+        }))
+      );
+
+      console.log(`[Migration] Migración completada: ${toMigrate.length} gastos subidos.`);
+      dispatch({ type: "SET_SYNCING", payload: false });
+
+      // Refrescar datos de la nube para mostrar los recién migrados
+      cloudQuery.refetch();
     } catch (err) {
-      console.warn("[Migration] Error migrating local data:", err);
+      console.warn("[Migration] Error migrando datos locales:", err);
       dispatch({ type: "SET_SYNCING", payload: false });
     }
   };
@@ -199,7 +202,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
             receiptImageUrl: newExpense.receiptImageUrl,
           });
         } catch (err) {
-          console.warn("[Cloud] Error creating expense, saving locally:", err);
+          console.warn("[Cloud] Error creando gasto, guardando localmente:", err);
           const stored = await AsyncStorage.getItem(STORAGE_KEY);
           const current: Expense[] = stored ? JSON.parse(stored) : [];
           await saveLocal([newExpense, ...current]);
@@ -221,7 +224,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
         try {
           await deleteMutation.mutateAsync({ id });
         } catch (err) {
-          console.warn("[Cloud] Error deleting expense:", err);
+          console.warn("[Cloud] Error eliminando gasto:", err);
         }
       } else {
         const stored = await AsyncStorage.getItem(STORAGE_KEY);
@@ -254,7 +257,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
             receiptImageUrl: data.receiptImageUrl,
           });
         } catch (err) {
-          console.warn("[Cloud] Error updating expense:", err);
+          console.warn("[Cloud] Error actualizando gasto:", err);
         }
       } else {
         const stored = await AsyncStorage.getItem(STORAGE_KEY);

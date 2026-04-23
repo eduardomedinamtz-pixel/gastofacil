@@ -125,3 +125,8 @@
 - [x] Mantener AsyncStorage como fallback cuando no hay autenticación
 - [x] Agregar indicador de sincronización en la pantalla Home
 - [x] Agregar botón "Activar nube" con OAuth cuando no está autenticado
+
+## Bug: Sincronización Móvil → Nube
+- [x] Diagnosticar por qué los datos locales del móvil no se migran a la nube al hacer login
+- [x] Corregir el flujo de migración de AsyncStorage → PostgreSQL (eliminada llave de bloqueo permanente)
+- [x] Verificar que la sincronización bidireccional funcione correctamente
