@@ -1,0 +1,57 @@
+# GastoFácil - TODO
+
+## Branding y Configuración
+- [x] Generar logo de la aplicación
+- [x] Copiar logo a assets (icon, splash, favicon, android)
+- [x] Actualizar app.config.ts con nombre y logo URL
+- [x] Configurar tema de colores (verde, dorado)
+
+## Estructura Base
+- [x] Configurar navegación con 4 tabs (Inicio, Agregar, Análisis, Historial)
+- [x] Crear contexto global de gastos con AsyncStorage
+- [x] Definir tipos TypeScript para Gasto y Categoría
+- [x] Crear constantes de categorías con íconos y colores
+
+## Backend / API
+- [x] Crear endpoint tRPC para OCR de recibos con LLM
+- [x] Crear endpoint para subir imagen a S3 y procesarla
+
+## Pantalla Home
+- [x] Header con saludo y mes actual
+- [x] Tarjeta de total del mes
+- [x] Mini gráfica de últimos 7 días
+- [x] Lista de últimas transacciones
+- [x] Botón flotante para agregar gasto
+
+## Pantalla Agregar Gasto
+- [x] Campo de monto con teclado numérico
+- [x] Selector de categoría con chips
+- [x] Campo de descripción
+- [x] Selector de fecha
+- [x] Botón de escanear recibo
+- [x] Lógica de guardar gasto
+
+## Captura y OCR de Recibo
+- [x] Integrar expo-image-picker (cámara y galería)
+- [x] Subir imagen al servidor
+- [x] Llamar LLM para extraer datos del recibo
+- [x] Mostrar campos pre-llenados editables
+- [x] Confirmar y guardar gasto desde recibo
+
+## Dashboard / Análisis
+- [x] Selector de vista (Por Categoría / Por Día)
+- [x] Selector de período (Semana / Mes / Año)
+- [x] Gráfica de donut por categoría (react-native-svg)
+- [x] Gráfica de barras por día
+- [x] Estadísticas resumen
+
+## Historial
+- [x] Lista agrupada por fecha
+- [x] Barra de búsqueda
+- [x] Filtros por categoría y fecha
+- [x] Swipe para eliminar gasto
+- [x] Ver imagen de recibo adjunto
+
+## Exportación
+- [x] Exportar a CSV
+- [x] Compartir resumen via Share API

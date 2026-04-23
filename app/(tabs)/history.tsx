@@ -1,0 +1,358 @@
+import React, { useMemo, useState } from "react";
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  TextInput,
+  StyleSheet,
+  Alert,
+  ScrollView,
+} from "react-native";
+import { ScreenContainer } from "@/components/screen-container";
+import { useExpenses } from "@/lib/expense-context";
+import { getCategoryById, CATEGORIES, CategoryId, Expense } from "@/lib/expense-types";
+import { useColors } from "@/hooks/use-colors";
+import { IconSymbol } from "@/components/ui/icon-symbol";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import * as Sharing from "expo-sharing";
+import * as FileSystem from "expo-file-system/legacy";
+
+function formatCurrency(amount: number) {
+  return new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(amount);
+}
+
+function formatDate(dateStr: string) {
+  const date = new Date(dateStr + "T12:00:00");
+  return date.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
+}
+
+function groupByDate(expenses: Expense[]): { date: string; items: Expense[] }[] {
+  const groups: Record<string, Expense[]> = {};
+  for (const expense of expenses) {
+    if (!groups[expense.date]) groups[expense.date] = [];
+    groups[expense.date].push(expense);
+  }
+  return Object.entries(groups)
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([date, items]) => ({ date, items }));
+}
+
+export default function HistoryScreen() {
+  const colors = useColors();
+  const { expenses, deleteExpense } = useExpenses();
+  const [search, setSearch] = useState("");
+  const [filterCategory, setFilterCategory] = useState<CategoryId | "all">("all");
+
+  const filtered = useMemo(() => {
+    return expenses.filter((e) => {
+      const matchSearch =
+        !search ||
+        e.description.toLowerCase().includes(search.toLowerCase()) ||
+        getCategoryById(e.categoryId).name.toLowerCase().includes(search.toLowerCase());
+      const matchCategory = filterCategory === "all" || e.categoryId === filterCategory;
+      return matchSearch && matchCategory;
+    });
+  }, [expenses, search, filterCategory]);
+
+  const grouped = useMemo(() => groupByDate(filtered), [filtered]);
+
+  const handleDelete = (expense: Expense) => {
+    Alert.alert(
+      "Eliminar gasto",
+      `¿Seguro que deseas eliminar "${expense.description || getCategoryById(expense.categoryId).name}"?`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Eliminar",
+          style: "destructive",
+          onPress: () => deleteExpense(expense.id),
+        },
+      ]
+    );
+  };
+
+  const handleExportCSV = async () => {
+    try {
+      const headers = "Fecha,Descripción,Categoría,Monto\n";
+      const rows = expenses
+        .map((e) => {
+          const cat = getCategoryById(e.categoryId);
+          return `${e.date},"${e.description}","${cat.name}",${e.amount}`;
+        })
+        .join("\n");
+      const csv = headers + rows;
+
+      const fileUri = FileSystem.documentDirectory + "gastofacil_gastos.csv";
+      await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: FileSystem.EncodingType.UTF8 });
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(fileUri, {
+          mimeType: "text/csv",
+          dialogTitle: "Exportar gastos",
+          UTI: "public.comma-separated-values-text",
+        });
+      } else {
+        Alert.alert("Exportado", `Archivo guardado en: ${fileUri}`);
+      }
+    } catch {
+      Alert.alert("Error", "No se pudo exportar el archivo.");
+    }
+  };
+
+  const styles = StyleSheet.create({
+    header: {
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderBottomWidth: 0.5,
+      borderBottomColor: colors.border,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    headerTitle: {
+      fontSize: 20,
+      fontWeight: "800",
+      color: colors.foreground,
+    },
+    exportButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: colors.primary + "15",
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 20,
+    },
+    exportText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: colors.primary,
+    },
+    searchContainer: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderRadius: 12,
+      marginHorizontal: 16,
+      marginVertical: 12,
+      paddingHorizontal: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    searchInput: {
+      flex: 1,
+      paddingVertical: 10,
+      paddingLeft: 8,
+      fontSize: 14,
+      color: colors.foreground,
+    },
+    filterChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 16,
+      marginRight: 8,
+      borderWidth: 1.5,
+    },
+    filterChipText: {
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    dateHeader: {
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 6,
+      backgroundColor: colors.background,
+    },
+    dateText: {
+      fontSize: 13,
+      fontWeight: "700",
+      color: colors.muted,
+      textTransform: "capitalize",
+    },
+    dateTotalText: {
+      fontSize: 12,
+      color: colors.muted,
+    },
+    expenseItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+      backgroundColor: colors.surface,
+      borderBottomWidth: 0.5,
+      borderBottomColor: colors.border,
+    },
+    categoryIcon: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      marginRight: 12,
+    },
+    expenseDescription: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: colors.foreground,
+    },
+    expenseCategoryName: {
+      fontSize: 12,
+      color: colors.muted,
+      marginTop: 2,
+    },
+    expenseAmount: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: colors.foreground,
+    },
+    deleteButton: {
+      padding: 8,
+      marginLeft: 8,
+    },
+    emptyContainer: {
+      alignItems: "center",
+      paddingVertical: 60,
+    },
+    emptyText: {
+      fontSize: 16,
+      color: colors.muted,
+      marginTop: 12,
+    },
+  });
+
+  return (
+    <ScreenContainer containerClassName="bg-background">
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Historial</Text>
+        <TouchableOpacity style={styles.exportButton} onPress={handleExportCSV} activeOpacity={0.7}>
+          <IconSymbol name="arrow.down.doc.fill" size={14} color={colors.primary} />
+          <Text style={styles.exportText}>Exportar CSV</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Search */}
+      <View style={styles.searchContainer}>
+        <IconSymbol name="magnifyingglass" size={18} color={colors.muted} />
+        <TextInput
+          style={styles.searchInput}
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Buscar gastos..."
+          placeholderTextColor={colors.muted}
+          returnKeyType="search"
+        />
+        {search.length > 0 && (
+          <TouchableOpacity onPress={() => setSearch("")}>
+            <IconSymbol name="xmark.circle.fill" size={18} color={colors.muted} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* Category Filters */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 8 }}
+      >
+        <TouchableOpacity
+          style={[
+            styles.filterChip,
+            {
+              backgroundColor: filterCategory === "all" ? colors.primary + "22" : colors.surface,
+              borderColor: filterCategory === "all" ? colors.primary : colors.border,
+            },
+          ]}
+          onPress={() => setFilterCategory("all")}
+          activeOpacity={0.7}
+        >
+          <Text
+            style={[
+              styles.filterChipText,
+              { color: filterCategory === "all" ? colors.primary : colors.muted },
+            ]}
+          >
+            Todos
+          </Text>
+        </TouchableOpacity>
+        {CATEGORIES.map((cat) => (
+          <TouchableOpacity
+            key={cat.id}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: filterCategory === cat.id ? cat.color + "22" : colors.surface,
+                borderColor: filterCategory === cat.id ? cat.color : colors.border,
+              },
+            ]}
+            onPress={() => setFilterCategory(cat.id)}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.filterChipText,
+                { color: filterCategory === cat.id ? cat.color : colors.muted },
+              ]}
+            >
+              {cat.name}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+
+      {/* Expense List */}
+      <FlatList
+        data={grouped}
+        keyExtractor={(item) => item.date}
+        renderItem={({ item: group }) => {
+          const dayTotal = group.items.reduce((sum, e) => sum + e.amount, 0);
+          return (
+            <View>
+              <View style={styles.dateHeader}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                  <Text style={styles.dateText}>{formatDate(group.date)}</Text>
+                  <Text style={styles.dateTotalText}>{formatCurrency(dayTotal)}</Text>
+                </View>
+              </View>
+              {group.items.map((expense) => {
+                const category = getCategoryById(expense.categoryId);
+                return (
+                  <View key={expense.id} style={styles.expenseItem}>
+                    <View style={[styles.categoryIcon, { backgroundColor: category.color + "22" }]}>
+                      <MaterialIcons name={category.icon as any} size={22} color={category.color} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.expenseDescription} numberOfLines={1}>
+                        {expense.description || category.name}
+                      </Text>
+                      <Text style={styles.expenseCategoryName}>{category.name}</Text>
+                    </View>
+                    <Text style={styles.expenseAmount}>{formatCurrency(expense.amount)}</Text>
+                    <TouchableOpacity
+                      style={styles.deleteButton}
+                      onPress={() => handleDelete(expense)}
+                      activeOpacity={0.7}
+                    >
+                      <IconSymbol name="trash.fill" size={18} color={colors.error} />
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+          );
+        }}
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <IconSymbol name="list.bullet" size={48} color={colors.border} />
+            <Text style={styles.emptyText}>
+              {search || filterCategory !== "all" ? "No se encontraron gastos" : "No hay gastos registrados"}
+            </Text>
+          </View>
+        }
+        contentContainerStyle={{ paddingBottom: 40 }}
+      />
+    </ScreenContainer>
+  );
+}

@@ -14,10 +14,44 @@ type IconSymbolName = keyof typeof MAPPING;
  * - see SF Symbols in the [SF Symbols](https://developer.apple.com/sf-symbols/) app.
  */
 const MAPPING = {
+  // Navigation
   "house.fill": "home",
+  "chart.bar.fill": "bar-chart",
+  "list.bullet": "list",
+  "plus.circle.fill": "add-circle",
   "paperplane.fill": "send",
   "chevron.left.forwardslash.chevron.right": "code",
   "chevron.right": "chevron-right",
+  "chevron.left": "chevron-left",
+  "xmark": "close",
+  "xmark.circle.fill": "cancel",
+  // Expense categories
+  "fork.knife": "restaurant",
+  "car.fill": "directions-car",
+  "house": "home",
+  "cross.fill": "local-hospital",
+  "film": "movie",
+  "bag.fill": "shopping-bag",
+  "book.fill": "school",
+  "briefcase.fill": "work",
+  "airplane": "flight",
+  "square.grid.2x2.fill": "category",
+  // Actions
+  "camera.fill": "camera-alt",
+  "photo.fill": "photo-library",
+  "trash.fill": "delete",
+  "pencil": "edit",
+  "square.and.arrow.up": "share",
+  "doc.text.fill": "description",
+  "calendar": "calendar-today",
+  "magnifyingglass": "search",
+  "arrow.down.doc.fill": "download",
+  "checkmark.circle.fill": "check-circle",
+  "exclamationmark.circle.fill": "error",
+  "info.circle.fill": "info",
+  // Charts
+  "chart.pie.fill": "pie-chart",
+  "waveform.path": "show-chart",
 } as IconMapping;
 
 /**

@@ -1,28 +1,103 @@
+import { z } from "zod";
 import { COOKIE_NAME } from "../shared/const.js";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
+import { invokeLLM } from "./_core/llm";
+import { storagePut } from "./storage";
 
 export const appRouter = router({
-  // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
   system: systemRouter,
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return {
-        success: true,
-      } as const;
+      return { success: true } as const;
     }),
   }),
 
-  // TODO: add feature routers here, e.g.
-  // todo: router({
-  //   list: protectedProcedure.query(({ ctx }) =>
-  //     db.getUserTodos(ctx.user.id)
-  //   ),
-  // }),
+  expenses: router({
+    processReceipt: publicProcedure
+      .input(
+        z.object({
+          imageBase64: z.string(),
+          mimeType: z.string().default("image/jpeg"),
+        })
+      )
+      .mutation(async ({ input }) => {
+        try {
+          // Upload image to S3 first
+          const buffer = Buffer.from(input.imageBase64, "base64");
+          const fileName = `receipts/${Date.now()}.jpg`;
+          const { url } = await storagePut(fileName, buffer, input.mimeType);
+
+          // Full URL for LLM
+          const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:3000";
+          const imageUrl = url.startsWith("http") ? url : `${baseUrl}${url}`;
+
+          // Call LLM with image for OCR
+          const response = await invokeLLM({
+            messages: [
+              {
+                role: "system",
+                content: `Eres un asistente experto en analizar recibos y facturas. 
+Extrae la información del recibo y devuelve un JSON con estos campos:
+- amount: número (monto total del recibo, solo el número sin símbolo de moneda)
+- description: string (nombre del establecimiento o descripción del gasto, máximo 50 caracteres)
+- categoryId: string (una de: food, transport, home, health, entertainment, shopping, education, work, travel, other)
+- date: string (fecha en formato YYYY-MM-DD, si no se puede determinar usa la fecha de hoy)
+- confidence: número del 0 al 1 indicando qué tan seguro estás de la extracción
+
+Categorías disponibles:
+- food: restaurantes, supermercados, comida, bebidas
+- transport: gasolina, taxi, uber, transporte público, estacionamiento
+- home: renta, servicios, agua, luz, gas, internet, muebles
+- health: farmacia, médico, hospital, laboratorio
+- entertainment: cine, streaming, juegos, conciertos
+- shopping: ropa, electrónicos, tiendas departamentales
+- education: libros, cursos, colegiatura
+- work: papelería, herramientas, software
+- travel: hotel, avión, turismo
+- other: cualquier otra cosa
+
+Si no puedes leer el recibo claramente, devuelve los campos que puedas con confidence bajo.`,
+              },
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: "Analiza este recibo y extrae la información:" },
+                  { type: "image_url", image_url: { url: imageUrl, detail: "high" } },
+                ],
+              },
+            ],
+            response_format: { type: "json_object" },
+          });
+
+          const content = response.choices[0].message.content;
+          const parsed = JSON.parse(typeof content === "string" ? content : JSON.stringify(content));
+
+          return {
+            amount: parsed.amount ? Number(parsed.amount) : null,
+            description: parsed.description ?? null,
+            categoryId: parsed.categoryId ?? null,
+            date: parsed.date ?? new Date().toISOString().split("T")[0],
+            confidence: parsed.confidence ?? 0.5,
+            receiptImageUrl: url,
+          };
+        } catch (error) {
+          console.error("Error processing receipt:", error);
+          return {
+            amount: null,
+            description: null,
+            categoryId: null,
+            date: new Date().toISOString().split("T")[0],
+            confidence: 0,
+            receiptImageUrl: null,
+          };
+        }
+      }),
+  }),
 });
 
 export type AppRouter = typeof appRouter;
