@@ -1,71 +1,101 @@
+/**
+ * Google OAuth 2.0 authentication flow
+ * Independent of Manus - uses Google OAuth directly
+ *
+ * Flow:
+ * 1. Mobile: opens /api/oauth/login?sessionId=<uuid> in browser
+ * 2. Server redirects to Google with state=base64("mobile:<sessionId>")
+ * 3. Google → /api/oauth/callback?code=...&state=...
+ * 4. Server exchanges code for tokens, gets user info, creates session
+ * 5. Mobile polls /api/oauth/mobile-poll?sessionId=<uuid> to get token
+ * 6. Web: cookie is set and user is redirected to frontend
+ */
+
 import { COOKIE_NAME, ONE_YEAR_MS } from "../../shared/const.js";
 import type { Express, Request, Response } from "express";
 import { getUserByOpenId, upsertUser } from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
+import { OAuth2Client } from "google-auth-library";
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
   return typeof value === "string" ? value : undefined;
 }
 
+function getOAuthClient() {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    throw new Error("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set");
+  }
+  return new OAuth2Client(clientId, clientSecret);
+}
+
+function getCallbackUrl(req: Request): string {
+  // In Railway production, use the public domain
+  if (process.env.RAILWAY_PUBLIC_DOMAIN) {
+    return `https://${process.env.RAILWAY_PUBLIC_DOMAIN}/api/oauth/callback`;
+  }
+  // In dev, use the configured API base URL
+  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (apiBase) {
+    return `${apiBase.replace(/\/$/, "")}/api/oauth/callback`;
+  }
+  // Fallback: derive from request
+  return `${req.protocol}://${req.get("host")}/api/oauth/callback`;
+}
+
 async function syncUser(userInfo: {
-  openId?: string | null;
+  sub: string;
   name?: string | null;
   email?: string | null;
-  loginMethod?: string | null;
-  platform?: string | null;
 }) {
-  if (!userInfo.openId) {
-    throw new Error("openId missing from user info");
-  }
-
-  const lastSignedIn = new Date();
   await upsertUser({
-    openId: userInfo.openId,
+    openId: userInfo.sub,
     name: userInfo.name || null,
-    email: userInfo.email ?? null,
-    loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
-    lastSignedIn,
+    email: userInfo.email || null,
+    loginMethod: "google",
+    lastSignedIn: new Date(),
   });
-  const saved = await getUserByOpenId(userInfo.openId);
+  const saved = await getUserByOpenId(userInfo.sub);
   return (
     saved ?? {
-      openId: userInfo.openId,
-      name: userInfo.name,
-      email: userInfo.email,
-      loginMethod: userInfo.loginMethod ?? null,
-      lastSignedIn,
+      id: null,
+      openId: userInfo.sub,
+      name: userInfo.name ?? null,
+      email: userInfo.email ?? null,
+      loginMethod: "google",
+      role: "user" as const,
+      lastSignedIn: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
     }
   );
 }
 
-function buildUserResponse(
-  user:
-    | Awaited<ReturnType<typeof getUserByOpenId>>
-    | {
-        openId: string;
-        name?: string | null;
-        email?: string | null;
-        loginMethod?: string | null;
-        lastSignedIn?: Date | null;
-      },
-) {
+function buildUserResponse(user: {
+  id: number | null;
+  openId: string;
+  name?: string | null;
+  email?: string | null;
+  loginMethod?: string | null;
+  role?: string | null;
+}) {
   return {
-    id: (user as any)?.id ?? null,
-    openId: user?.openId ?? null,
-    name: user?.name ?? null,
-    email: user?.email ?? null,
-    loginMethod: user?.loginMethod ?? null,
-    lastSignedIn: (user?.lastSignedIn ?? new Date()).toISOString(),
+    id: user.id,
+    openId: user.openId,
+    name: user.name ?? null,
+    email: user.email ?? null,
+    loginMethod: user.loginMethod ?? null,
+    role: user.role ?? "user",
   };
 }
 
 // In-memory store for mobile OAuth sessions (polling-based flow)
-// Key: sessionId, Value: { sessionToken, user, createdAt }
 const mobileSessions = new Map<string, { sessionToken: string; user: ReturnType<typeof buildUserResponse>; createdAt: number }>();
 
-// Clean up expired sessions every 10 minutes (sessions expire after 10 minutes)
+// Clean up expired sessions every 10 minutes
 setInterval(() => {
   const now = Date.now();
   for (const [key, value] of mobileSessions.entries()) {
@@ -76,9 +106,45 @@ setInterval(() => {
 }, 60 * 1000);
 
 export function registerOAuthRoutes(app: Express) {
+  // Initiate Google OAuth login
+  // ?sessionId=<uuid> for mobile polling flow
+  app.get("/api/oauth/login", (req: Request, res: Response) => {
+    try {
+      const sessionId = getQueryParam(req, "sessionId");
+      const client = getOAuthClient();
+      const redirectUri = getCallbackUrl(req);
+
+      // State encodes the flow type
+      const statePayload = sessionId ? `mobile:${sessionId}` : "web";
+      const state = Buffer.from(statePayload).toString("base64");
+
+      const authUrl = client.generateAuthUrl({
+        access_type: "offline",
+        scope: ["openid", "email", "profile"],
+        redirect_uri: redirectUri,
+        state,
+        prompt: "select_account",
+      });
+
+      console.log("[OAuth] Redirecting to Google, flow:", sessionId ? "mobile" : "web");
+      res.redirect(302, authUrl);
+    } catch (error) {
+      console.error("[OAuth] Login initiation failed:", error);
+      res.status(500).send(`<h1>Error de configuración</h1><p>GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET deben estar configurados.</p>`);
+    }
+  });
+
+  // Google OAuth callback
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
     const state = getQueryParam(req, "state");
+    const errorParam = getQueryParam(req, "error");
+
+    if (errorParam) {
+      console.error("[OAuth] Google returned error:", errorParam);
+      res.status(400).send(`<h1>Login cancelado</h1><p>${errorParam}</p>`);
+      return;
+    }
 
     if (!code || !state) {
       res.status(400).json({ error: "code and state are required" });
@@ -86,36 +152,50 @@ export function registerOAuthRoutes(app: Express) {
     }
 
     try {
-      const tokenResponse = await sdk.exchangeCodeForToken(code, state);
-      const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
-      const user = await syncUser(userInfo);
-      const sessionToken = await sdk.createSessionToken(userInfo.openId!, {
-        name: userInfo.name || "",
+      const client = getOAuthClient();
+      const redirectUri = getCallbackUrl(req);
+
+      // Exchange code for tokens
+      const { tokens } = await client.getToken({ code, redirect_uri: redirectUri });
+      client.setCredentials(tokens);
+
+      // Verify and decode the ID token
+      const ticket = await client.verifyIdToken({
+        idToken: tokens.id_token!,
+        audience: process.env.GOOGLE_CLIENT_ID!,
+      });
+      const payload = ticket.getPayload()!;
+
+      // Sync user to DB
+      const user = await syncUser({
+        sub: payload.sub,
+        name: payload.name,
+        email: payload.email,
+      });
+
+      // Create session token (JWT signed with JWT_SECRET)
+      const sessionToken = await sdk.createSessionToken(payload.sub, {
+        name: payload.name || "",
         expiresInMs: ONE_YEAR_MS,
       });
 
-      const cookieOptions = getSessionCookieOptions(req);
-      res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
-
-      // Decode state to check if this is a mobile polling flow
-      // Mobile clients encode their sessionId in the state as: "mobile:<sessionId>"
-      let decodedState = "";
+      // Decode state to determine flow
+      let statePayload: string;
       try {
-        decodedState = Buffer.from(state, "base64").toString("utf-8");
+        statePayload = Buffer.from(state, "base64").toString("utf-8");
       } catch {
-        decodedState = state;
+        statePayload = state;
       }
 
-      if (decodedState.startsWith("mobile:")) {
+      if (statePayload.startsWith("mobile:")) {
         // Mobile polling flow: store token in memory, show success page
-        const mobileSessionId = decodedState.slice("mobile:".length);
-        const userResponse = buildUserResponse(user);
+        const mobileSessionId = statePayload.slice("mobile:".length);
         mobileSessions.set(mobileSessionId, {
           sessionToken,
-          user: userResponse,
+          user: buildUserResponse(user),
           createdAt: Date.now(),
         });
-        console.log("[OAuth] Mobile session stored for polling, sessionId:", mobileSessionId.substring(0, 8) + "...");
+        console.log("[OAuth] Mobile session stored, sessionId:", mobileSessionId.substring(0, 8) + "...");
 
         res.setHeader("Content-Type", "text/html");
         res.send(`<!DOCTYPE html>
@@ -141,11 +221,13 @@ export function registerOAuthRoutes(app: Express) {
         return;
       }
 
-      // Web flow: redirect to the frontend URL
-      const frontendUrl =
-        process.env.EXPO_WEB_PREVIEW_URL ||
-        process.env.EXPO_PACKAGER_PROXY_URL ||
-        "http://localhost:8081";
+      // Web flow: set cookie and redirect to frontend
+      const cookieOptions = getSessionCookieOptions(req);
+      res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
+
+      const frontendUrl = process.env.RAILWAY_PUBLIC_DOMAIN
+        ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
+        : process.env.EXPO_WEB_PREVIEW_URL || process.env.EXPO_PACKAGER_PROXY_URL || "http://localhost:8081";
       res.redirect(302, frontendUrl);
     } catch (error) {
       console.error("[OAuth] Callback failed", error);
@@ -177,38 +259,6 @@ export function registerOAuthRoutes(app: Express) {
     });
   });
 
-  app.get("/api/oauth/mobile", async (req: Request, res: Response) => {
-    const code = getQueryParam(req, "code");
-    const state = getQueryParam(req, "state");
-
-    if (!code || !state) {
-      res.status(400).json({ error: "code and state are required" });
-      return;
-    }
-
-    try {
-      const tokenResponse = await sdk.exchangeCodeForToken(code, state);
-      const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
-      const user = await syncUser(userInfo);
-
-      const sessionToken = await sdk.createSessionToken(userInfo.openId!, {
-        name: userInfo.name || "",
-        expiresInMs: ONE_YEAR_MS,
-      });
-
-      const cookieOptions = getSessionCookieOptions(req);
-      res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
-
-      res.json({
-        app_session_id: sessionToken,
-        user: buildUserResponse(user),
-      });
-    } catch (error) {
-      console.error("[OAuth] Mobile exchange failed", error);
-      res.status(500).json({ error: "OAuth mobile exchange failed" });
-    }
-  });
-
   app.post("/api/auth/logout", (req: Request, res: Response) => {
     const cookieOptions = getSessionCookieOptions(req);
     res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
@@ -226,26 +276,18 @@ export function registerOAuthRoutes(app: Express) {
     }
   });
 
-  // Establish session cookie from Bearer token
-  // Used by iframe preview: frontend receives token via postMessage, then calls this endpoint
-  // to get a proper Set-Cookie response from the backend (3000-xxx domain)
+  // Establish session cookie from Bearer token (used by web preview iframe)
   app.post("/api/auth/session", async (req: Request, res: Response) => {
     try {
-      // Authenticate using Bearer token from Authorization header
       const user = await sdk.authenticateRequest(req);
-
-      // Get the token from the Authorization header to set as cookie
       const authHeader = req.headers.authorization || req.headers.Authorization;
       if (typeof authHeader !== "string" || !authHeader.startsWith("Bearer ")) {
         res.status(400).json({ error: "Bearer token required" });
         return;
       }
       const token = authHeader.slice("Bearer ".length).trim();
-
-      // Set cookie for this domain (3000-xxx)
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: ONE_YEAR_MS });
-
       res.json({ success: true, user: buildUserResponse(user) });
     } catch (error) {
       console.error("[Auth] /api/auth/session failed:", error);

@@ -1,28 +1,26 @@
+/**
+ * OAuth client for GastoFácil
+ * Uses Google OAuth directly via the app's own backend server.
+ * No dependency on Manus.
+ */
+
 import * as WebBrowser from "expo-web-browser";
 import * as ReactNative from "react-native";
 import * as Auth from "@/lib/_core/auth";
 
 const env = {
-  portal: process.env.EXPO_PUBLIC_OAUTH_PORTAL_URL ?? "",
-  server: process.env.EXPO_PUBLIC_OAUTH_SERVER_URL ?? "",
-  appId: process.env.EXPO_PUBLIC_APP_ID ?? "",
-  ownerId: process.env.EXPO_PUBLIC_OWNER_OPEN_ID ?? "",
-  ownerName: process.env.EXPO_PUBLIC_OWNER_NAME ?? "",
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
 };
 
-export const OAUTH_PORTAL_URL = env.portal;
-export const OAUTH_SERVER_URL = env.server;
-export const APP_ID = env.appId;
-export const OWNER_OPEN_ID = env.ownerId;
-export const OWNER_NAME = env.ownerName;
 export const API_BASE_URL = env.apiBaseUrl;
 
-// Stable production domain for OAuth callbacks (does not change between sandbox sessions)
-const STABLE_API_BASE = "https://expensetrk-dbvpuew5.manus.space";
+export const SESSION_TOKEN_KEY = "app_session_token";
+export const USER_INFO_KEY = "gastofacil-user-info";
 
 /**
- * Get the API base URL, deriving from current hostname if not set.
+ * Get the API base URL.
+ * On web: derives from window.location if not set.
+ * On native: uses EXPO_PUBLIC_API_BASE_URL.
  */
 export function getApiBaseUrl(): string {
   if (API_BASE_URL) {
@@ -30,27 +28,11 @@ export function getApiBaseUrl(): string {
   }
   if (ReactNative.Platform.OS === "web" && typeof window !== "undefined" && window.location) {
     const { protocol, hostname } = window.location;
-    const apiHostname = hostname.replace(/^8081-/, "3000-");
-    if (apiHostname !== hostname) {
-      return `${protocol}//${apiHostname}`;
-    }
+    // In Railway, the API is on the same domain
+    return `${protocol}//${hostname}`;
   }
   return "";
 }
-
-export const SESSION_TOKEN_KEY = "app_session_token";
-export const USER_INFO_KEY = "manus-runtime-user-info";
-
-const encodeState = (value: string) => {
-  if (typeof globalThis.btoa === "function") {
-    return globalThis.btoa(value);
-  }
-  const BufferImpl = (globalThis as Record<string, any>).Buffer;
-  if (BufferImpl) {
-    return BufferImpl.from(value, "utf-8").toString("base64");
-  }
-  return value;
-};
 
 /**
  * Generate a random session ID for mobile polling flow.
@@ -65,68 +47,43 @@ function generateSessionId(): string {
 }
 
 /**
- * Get the redirect URI for OAuth callback.
- * - Web: uses API server callback endpoint
- * - Native: uses the stable production domain
- */
-export const getRedirectUri = () => {
-  if (ReactNative.Platform.OS === "web") {
-    return `${getApiBaseUrl()}/api/oauth/callback`;
-  } else {
-    return `${STABLE_API_BASE}/api/oauth/callback`;
-  }
-};
-
-/**
- * Start OAuth login flow.
+ * Start OAuth login flow using Google OAuth via the app's backend.
  *
- * On native (iOS/Android): uses polling-based flow:
+ * On native (iOS/Android): polling-based flow:
  * 1. Generate a unique sessionId
- * 2. Open browser with redirectUri pointing to stable server URL
- * 3. State encodes "mobile:<sessionId>" so server stores token in memory
- * 4. Poll server for the token using sessionId
- * 5. Server returns token when available
+ * 2. Open browser pointing to /api/oauth/login?sessionId=...
+ * 3. Server redirects to Google, handles callback, stores token
+ * 4. Poll /api/oauth/mobile-poll?sessionId=... until token is ready
  *
- * On web: redirects to the login URL.
+ * On web: redirects to /api/oauth/login (server handles the rest).
  */
 export async function startOAuthLogin(onSuccess?: () => void): Promise<string | null> {
-  const redirectUri = getRedirectUri();
+  const apiBase = getApiBaseUrl();
 
   if (ReactNative.Platform.OS === "web") {
-    const state = encodeState(redirectUri);
-    const url = new URL(`${OAUTH_PORTAL_URL}/app-auth`);
-    url.searchParams.set("appId", APP_ID);
-    url.searchParams.set("redirectUri", redirectUri);
-    url.searchParams.set("state", state);
-    url.searchParams.set("type", "signIn");
+    // Web flow: redirect to server login endpoint
+    const loginUrl = `${apiBase}/api/oauth/login`;
     if (typeof window !== "undefined") {
-      window.location.href = url.toString();
+      window.location.href = loginUrl;
     }
     return null;
   }
 
   // Native: polling-based flow
   const sessionId = generateSessionId();
-  const state = encodeState(`mobile:${sessionId}`);
+  const loginUrl = `${apiBase}/api/oauth/login?sessionId=${sessionId}`;
+  const pollUrl = `${apiBase}/api/oauth/mobile-poll?sessionId=${sessionId}`;
 
-  const loginUrl = new URL(`${OAUTH_PORTAL_URL}/app-auth`);
-  loginUrl.searchParams.set("appId", APP_ID);
-  loginUrl.searchParams.set("redirectUri", redirectUri);
-  loginUrl.searchParams.set("state", state);
-  loginUrl.searchParams.set("type", "signIn");
+  console.log("[OAuth] Starting Google OAuth, sessionId:", sessionId.substring(0, 8) + "...");
+  console.log("[OAuth] Login URL:", loginUrl.substring(0, 80) + "...");
 
-  console.log("[OAuth] Starting polling-based auth, sessionId:", sessionId.substring(0, 8) + "...");
-  console.log("[OAuth] Login URL:", loginUrl.toString().substring(0, 100));
-
-  // Start polling in background while browser is open
-  const pollUrl = `${STABLE_API_BASE}/api/oauth/mobile-poll?sessionId=${sessionId}`;
   let tokenReceived = false;
   let resolveToken: (token: string | null) => void;
   const tokenPromise = new Promise<string | null>((resolve) => {
     resolveToken = resolve;
   });
 
-  // Poll every second for up to 5 minutes
+  // Poll every 1.5 seconds for up to 5 minutes
   const pollInterval = setInterval(async () => {
     if (tokenReceived) return;
     try {
@@ -136,6 +93,7 @@ export async function startOAuthLogin(onSuccess?: () => void): Promise<string | 
         tokenReceived = true;
         clearInterval(pollInterval);
         console.log("[OAuth] Token received via polling!");
+
         await Auth.setSessionToken(data.app_session_id);
         if (data.user) {
           const userInfo: Auth.User = {
@@ -153,7 +111,7 @@ export async function startOAuthLogin(onSuccess?: () => void): Promise<string | 
         try { WebBrowser.dismissBrowser(); } catch {}
         resolveToken(data.app_session_id);
       }
-    } catch (err) {
+    } catch {
       // Ignore poll errors, keep trying
     }
   }, 1500);
@@ -168,7 +126,7 @@ export async function startOAuthLogin(onSuccess?: () => void): Promise<string | 
 
   try {
     // Open browser - polling runs in background
-    await WebBrowser.openBrowserAsync(loginUrl.toString(), {
+    await WebBrowser.openBrowserAsync(loginUrl, {
       dismissButtonStyle: "cancel",
       presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
     });

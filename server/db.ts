@@ -1,5 +1,6 @@
-import { eq, desc } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
+import { eq, desc, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import { InsertUser, users, expenses, InsertExpense } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
@@ -9,7 +10,8 @@ let _db: ReturnType<typeof drizzle> | null = null;
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+      _db = drizzle(pool);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
@@ -68,9 +70,14 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       updateSet.lastSignedIn = new Date();
     }
 
-    await db.insert(users).values(values).onDuplicateKeyUpdate({
-      set: updateSet,
-    });
+    // PostgreSQL upsert using onConflictDoUpdate
+    await db
+      .insert(users)
+      .values(values)
+      .onConflictDoUpdate({
+        target: users.openId,
+        set: updateSet,
+      });
   } catch (error) {
     console.error("[Database] Failed to upsert user:", error);
     throw error;
@@ -127,5 +134,12 @@ export async function bulkCreateExpenses(items: InsertExpense[]) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   if (items.length === 0) return;
-  await db.insert(expenses).values(items).onDuplicateKeyUpdate({ set: { updatedAt: new Date() } });
+  // PostgreSQL upsert: insert or update on conflict
+  await db
+    .insert(expenses)
+    .values(items)
+    .onConflictDoUpdate({
+      target: expenses.id,
+      set: { updatedAt: new Date() },
+    });
 }
