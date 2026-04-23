@@ -12,6 +12,7 @@ import {
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
 import { getCategoryById, CATEGORIES, CategoryId, Expense, PAYMENT_METHODS, PaymentMethod, getPaymentMethodById } from "@/lib/expense-types";
+import { useRouter } from "expo-router";
 import { useColors } from "@/hooks/use-colors";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
@@ -40,6 +41,7 @@ function groupByDate(expenses: Expense[]): { date: string; items: Expense[] }[] 
 
 export default function HistoryScreen() {
   const colors = useColors();
+  const router = useRouter();
   const { expenses, deleteExpense } = useExpenses();
   const [search, setSearch] = useState("");
   const [filterCategory, setFilterCategory] = useState<CategoryId | "all">("all");
@@ -210,9 +212,12 @@ export default function HistoryScreen() {
       fontWeight: "700",
       color: colors.foreground,
     },
+    editButton: {
+      padding: 8,
+    },
     deleteButton: {
       padding: 8,
-      marginLeft: 8,
+      marginLeft: 4,
     },
     emptyContainer: {
       alignItems: "center",
@@ -376,6 +381,13 @@ export default function HistoryScreen() {
                     </View>
                     </View>
                     <Text style={styles.expenseAmount}>{formatCurrency(expense.amount)}</Text>
+                    <TouchableOpacity
+                      style={styles.editButton}
+                      onPress={() => router.push(`/edit/${expense.id}`)}
+                      activeOpacity={0.7}
+                    >
+                      <IconSymbol name="pencil" size={18} color={colors.primary} />
+                    </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.deleteButton}
                       onPress={() => handleDelete(expense)}

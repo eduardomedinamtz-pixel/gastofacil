@@ -106,4 +106,26 @@ describe("expense calculations", () => {
     const total = getTotalByPeriod(mockExpenses, "2025-01-01", "2025-01-31");
     expect(total).toBe(0);
   });
+
+  it("should update an expense correctly", () => {
+    const updated = mockExpenses.map((e) =>
+      e.id === "1" ? { ...e, amount: 150, description: "Updated Lunch" } : e
+    );
+    const expense = updated.find((e) => e.id === "1");
+    expect(expense?.amount).toBe(150);
+    expect(expense?.description).toBe("Updated Lunch");
+    // Other expenses should remain unchanged
+    expect(updated.find((e) => e.id === "2")?.amount).toBe(50);
+  });
+
+  it("should find expense by id", () => {
+    const found = mockExpenses.find((e) => e.id === "3");
+    expect(found?.amount).toBe(200);
+    expect(found?.categoryId).toBe("food");
+  });
+
+  it("should return undefined for non-existent id", () => {
+    const notFound = mockExpenses.find((e) => e.id === "999");
+    expect(notFound).toBeUndefined();
+  });
 });

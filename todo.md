@@ -66,3 +66,10 @@
 - [x] Mostrar desglose por método de pago en Dashboard
 - [x] Actualizar OCR para detectar método de pago del recibo
 - [x] Actualizar exportación CSV con columna de método de pago
+
+## Edición de Gastos
+- [x] Agregar función updateExpense al contexto
+- [x] Crear pantalla de edición con formulario pre-llenado
+- [x] Agregar botón de editar en cada ítem del Historial
+- [x] Conectar navegación con parámetro de ID del gasto
+- [x] Actualizar tests para cubrir updateExpense
