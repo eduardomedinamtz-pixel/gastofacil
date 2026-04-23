@@ -1,14 +1,19 @@
 /**
- * Google OAuth 2.0 authentication flow
- * Independent of Manus - uses Google OAuth directly
- *
- * Flow:
- * 1. Mobile: opens /api/oauth/login?sessionId=<uuid> in browser
- * 2. Server redirects to Google with state=base64("mobile:<sessionId>")
- * 3. Google → /api/oauth/callback?code=...&state=...
- * 4. Server exchanges code for tokens, gets user info, creates session
- * 5. Mobile polls /api/oauth/mobile-poll?sessionId=<uuid> to get token
- * 6. Web: cookie is set and user is redirected to frontend
+ * Authentication routes for GastoFácil
+ * 
+ * Supports two authentication methods:
+ * 
+ * 1. Firebase Authentication (recommended for Railway deployment):
+ *    - Mobile: Firebase SDK handles Google Sign-In, sends ID token to /api/auth/firebase
+ *    - Server: Verifies ID token with Firebase Admin SDK, creates session JWT
+ * 
+ * 2. Google OAuth direct flow (legacy, for web):
+ *    - Mobile: opens /api/oauth/login?sessionId=<uuid> in browser
+ *    - Server redirects to Google with state=base64("mobile:<sessionId>")
+ *    - Google → /api/oauth/callback?code=...&state=...
+ *    - Server exchanges code for tokens, gets user info, creates session
+ *    - Mobile polls /api/oauth/mobile-poll?sessionId=<uuid> to get token
+ *    - Web: cookie is set and user is redirected to frontend
  */
 
 import { COOKIE_NAME, ONE_YEAR_MS } from "../../shared/const.js";
@@ -16,7 +21,16 @@ import type { Express, Request, Response } from "express";
 import { getUserByOpenId, upsertUser } from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
-import { OAuth2Client } from "google-auth-library";
+import { verifyFirebaseIdToken } from "./firebase-admin";
+
+// Conditionally import google-auth-library (only needed for legacy OAuth flow)
+let OAuth2Client: typeof import("google-auth-library").OAuth2Client | undefined;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  OAuth2Client = require("google-auth-library").OAuth2Client;
+} catch {
+  // google-auth-library not available - legacy OAuth flow disabled
+}
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
@@ -24,6 +38,9 @@ function getQueryParam(req: Request, key: string): string | undefined {
 }
 
 function getOAuthClient() {
+  if (!OAuth2Client) {
+    throw new Error("google-auth-library is not installed");
+  }
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
@@ -106,7 +123,58 @@ setInterval(() => {
 }, 60 * 1000);
 
 export function registerOAuthRoutes(app: Express) {
-  // Initiate Google OAuth login
+  /**
+   * Firebase Authentication endpoint
+   * 
+   * Accepts a Firebase ID token from the mobile client,
+   * verifies it with Firebase Admin SDK, and returns a session JWT.
+   * 
+   * POST /api/auth/firebase
+   * Body: { idToken: string }
+   * Response: { token: string, user: UserInfo }
+   */
+  app.post("/api/auth/firebase", async (req: Request, res: Response) => {
+    const { idToken } = req.body;
+
+    if (!idToken || typeof idToken !== "string") {
+      res.status(400).json({ error: "idToken is required" });
+      return;
+    }
+
+    try {
+      // Verify the Firebase ID token
+      const decodedToken = await verifyFirebaseIdToken(idToken);
+      
+      console.log("[Firebase Auth] Token verified for uid:", decodedToken.uid);
+
+      // Sync user to DB
+      const user = await syncUser({
+        sub: decodedToken.uid,
+        name: decodedToken.name,
+        email: decodedToken.email,
+      });
+
+      // Create session token (JWT signed with JWT_SECRET)
+      const sessionToken = await sdk.createSessionToken(decodedToken.uid, {
+        name: decodedToken.name || "",
+        expiresInMs: ONE_YEAR_MS,
+      });
+
+      // Also set cookie for web clients
+      const cookieOptions = getSessionCookieOptions(req);
+      res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
+
+      res.json({
+        token: sessionToken,
+        user: buildUserResponse(user),
+      });
+    } catch (error) {
+      console.error("[Firebase Auth] Token verification failed:", error);
+      res.status(401).json({ error: "Invalid Firebase ID token" });
+    }
+  });
+
+  // Initiate Google OAuth login (legacy web flow)
   // ?sessionId=<uuid> for mobile polling flow
   app.get("/api/oauth/login", (req: Request, res: Response) => {
     try {
@@ -134,7 +202,7 @@ export function registerOAuthRoutes(app: Express) {
     }
   });
 
-  // Google OAuth callback
+  // Google OAuth callback (legacy web flow)
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
     const state = getQueryParam(req, "state");

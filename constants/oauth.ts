@@ -1,10 +1,14 @@
 /**
- * OAuth client for GastoFácil
- * Uses Google OAuth directly via the app's own backend server.
- * No dependency on Manus.
+ * OAuth / Authentication client for GastoFácil
+ * 
+ * Uses Firebase Authentication for Google Sign-In.
+ * 
+ * Flow:
+ * 1. Mobile (native): GoogleSignin.signIn() → Firebase ID token → POST /api/auth/firebase → session JWT
+ * 2. Mobile (web): Firebase signInWithPopup → ID token → POST /api/auth/firebase → session JWT
+ * 3. Fallback (legacy): polling-based Google OAuth via /api/oauth/login
  */
 
-import * as WebBrowser from "expo-web-browser";
 import * as ReactNative from "react-native";
 import * as Auth from "@/lib/_core/auth";
 
@@ -35,47 +39,178 @@ export function getApiBaseUrl(): string {
 }
 
 /**
- * Generate a random session ID for mobile polling flow.
+ * Exchange a Firebase ID token for a GastoFácil session token.
+ * Calls POST /api/auth/firebase on the backend.
  */
-function generateSessionId(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  let result = "";
-  for (let i = 0; i < 32; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return result;
-}
-
-/**
- * Start OAuth login flow using Google OAuth via the app's backend.
- *
- * On native (iOS/Android): polling-based flow:
- * 1. Generate a unique sessionId
- * 2. Open browser pointing to /api/oauth/login?sessionId=...
- * 3. Server redirects to Google, handles callback, stores token
- * 4. Poll /api/oauth/mobile-poll?sessionId=... until token is ready
- *
- * On web: redirects to /api/oauth/login (server handles the rest).
- */
-export async function startOAuthLogin(onSuccess?: () => void): Promise<string | null> {
+async function exchangeFirebaseToken(idToken: string): Promise<{ token: string; user: Auth.User } | null> {
   const apiBase = getApiBaseUrl();
+  const response = await fetch(`${apiBase}/api/auth/firebase`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ idToken }),
+  });
 
-  if (ReactNative.Platform.OS === "web") {
-    // Web flow: redirect to server login endpoint
-    const loginUrl = `${apiBase}/api/oauth/login`;
-    if (typeof window !== "undefined") {
-      window.location.href = loginUrl;
-    }
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    console.error("[Firebase Auth] Exchange failed:", err);
     return null;
   }
 
-  // Native: polling-based flow
-  const sessionId = generateSessionId();
+  const data = await response.json();
+  return {
+    token: data.token,
+    user: {
+      id: data.user.id,
+      openId: data.user.openId,
+      name: data.user.name,
+      email: data.user.email,
+      loginMethod: data.user.loginMethod,
+      lastSignedIn: new Date(data.user.lastSignedIn || Date.now()),
+    },
+  };
+}
+
+/**
+ * Start Google Sign-In using Firebase Authentication.
+ * 
+ * On native (iOS/Android): Uses @react-native-google-signin/google-signin
+ * On web: Uses Firebase signInWithPopup
+ */
+export async function startOAuthLogin(onSuccess?: () => void): Promise<string | null> {
+  try {
+    if (ReactNative.Platform.OS === "web") {
+      return await startWebFirebaseLogin(onSuccess);
+    } else {
+      return await startNativeFirebaseLogin(onSuccess);
+    }
+  } catch (error) {
+    console.error("[Firebase Auth] Login failed:", error);
+    return null;
+  }
+}
+
+/**
+ * Native Google Sign-In using @react-native-google-signin/google-signin
+ */
+async function startNativeFirebaseLogin(onSuccess?: () => void): Promise<string | null> {
+  try {
+    const { GoogleSignin, statusCodes } = await import("@react-native-google-signin/google-signin");
+    
+    // Configure Google Sign-In
+    const webClientId = process.env.EXPO_PUBLIC_FIREBASE_WEB_CLIENT_ID;
+    if (!webClientId) {
+      console.error("[Firebase Auth] EXPO_PUBLIC_FIREBASE_WEB_CLIENT_ID is not set");
+      // Fall back to legacy polling flow
+      return await startLegacyPollingLogin(onSuccess);
+    }
+
+    GoogleSignin.configure({
+      webClientId,
+      scopes: ["email", "profile"],
+    });
+
+    // Check Play Services (Android)
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+
+    // Sign in
+    const userInfo = await GoogleSignin.signIn();
+    
+    // Get ID token
+    const tokens = await GoogleSignin.getTokens();
+    const idToken = tokens.idToken;
+
+    if (!idToken) {
+      console.error("[Firebase Auth] No ID token received from Google Sign-In");
+      return null;
+    }
+
+    console.log("[Firebase Auth] Got ID token from native Google Sign-In");
+
+    // Exchange for session token
+    const result = await exchangeFirebaseToken(idToken);
+    if (!result) return null;
+
+    await Auth.setSessionToken(result.token);
+    await Auth.setUserInfo(result.user);
+    console.log("[Firebase Auth] Session stored for:", result.user.name);
+
+    if (onSuccess) onSuccess();
+    return result.token;
+  } catch (error: unknown) {
+    // Check for user cancellation
+    const { statusCodes } = await import("@react-native-google-signin/google-signin");
+    if (error && typeof error === "object" && "code" in error) {
+      const code = (error as { code: string }).code;
+      if (code === statusCodes.SIGN_IN_CANCELLED) {
+        console.log("[Firebase Auth] User cancelled sign-in");
+        return null;
+      }
+      if (code === statusCodes.IN_PROGRESS) {
+        console.log("[Firebase Auth] Sign-in already in progress");
+        return null;
+      }
+    }
+    
+    console.error("[Firebase Auth] Native sign-in error:", error);
+    // Fall back to legacy polling flow
+    console.log("[Firebase Auth] Falling back to legacy OAuth polling flow");
+    return await startLegacyPollingLogin(onSuccess);
+  }
+}
+
+/**
+ * Web Firebase Sign-In using signInWithPopup
+ */
+async function startWebFirebaseLogin(onSuccess?: () => void): Promise<string | null> {
+  try {
+    const { GoogleAuthProvider, signInWithPopup } = await import("firebase/auth");
+    const { firebaseAuth } = await import("@/lib/firebase");
+
+    const provider = new GoogleAuthProvider();
+    provider.addScope("email");
+    provider.addScope("profile");
+
+    const result = await signInWithPopup(firebaseAuth, provider);
+    const idToken = await result.user.getIdToken();
+
+    console.log("[Firebase Auth] Got ID token from web Google Sign-In");
+
+    // Exchange for session token
+    const sessionResult = await exchangeFirebaseToken(idToken);
+    if (!sessionResult) return null;
+
+    await Auth.setSessionToken(sessionResult.token);
+    await Auth.setUserInfo(sessionResult.user);
+    console.log("[Firebase Auth] Session stored for:", sessionResult.user.name);
+
+    if (onSuccess) onSuccess();
+    return sessionResult.token;
+  } catch (error) {
+    console.error("[Firebase Auth] Web sign-in error:", error);
+    return null;
+  }
+}
+
+/**
+ * Legacy polling-based Google OAuth flow (fallback)
+ * Used when Firebase native sign-in is not configured.
+ */
+async function startLegacyPollingLogin(onSuccess?: () => void): Promise<string | null> {
+  const { default: WebBrowser } = await import("expo-web-browser");
+  const apiBase = getApiBaseUrl();
+
+  // Generate a random session ID
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  let sessionId = "";
+  for (let i = 0; i < 32; i++) {
+    sessionId += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+
   const loginUrl = `${apiBase}/api/oauth/login?sessionId=${sessionId}`;
   const pollUrl = `${apiBase}/api/oauth/mobile-poll?sessionId=${sessionId}`;
 
-  console.log("[OAuth] Starting Google OAuth, sessionId:", sessionId.substring(0, 8) + "...");
-  console.log("[OAuth] Login URL:", loginUrl.substring(0, 80) + "...");
+  console.log("[OAuth Legacy] Starting polling flow, sessionId:", sessionId.substring(0, 8) + "...");
 
   let tokenReceived = false;
   let resolveToken: (token: string | null) => void;
@@ -92,7 +227,7 @@ export async function startOAuthLogin(onSuccess?: () => void): Promise<string | 
       if (data.status === "success" && data.app_session_id) {
         tokenReceived = true;
         clearInterval(pollInterval);
-        console.log("[OAuth] Token received via polling!");
+        console.log("[OAuth Legacy] Token received via polling!");
 
         await Auth.setSessionToken(data.app_session_id);
         if (data.user) {
@@ -105,9 +240,7 @@ export async function startOAuthLogin(onSuccess?: () => void): Promise<string | 
             lastSignedIn: new Date(data.user.lastSignedIn || Date.now()),
           };
           await Auth.setUserInfo(userInfo);
-          console.log("[OAuth] User info stored:", userInfo.name);
         }
-        // Close browser after successful auth
         try { WebBrowser.dismissBrowser(); } catch {}
         resolveToken(data.app_session_id);
       }
@@ -125,17 +258,14 @@ export async function startOAuthLogin(onSuccess?: () => void): Promise<string | 
   }, 5 * 60 * 1000);
 
   try {
-    // Open browser - polling runs in background
     await WebBrowser.openBrowserAsync(loginUrl, {
       dismissButtonStyle: "cancel",
       presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
     });
-    console.log("[OAuth] Browser closed by user");
   } catch (error) {
-    console.error("[OAuth] Browser error:", error);
+    console.error("[OAuth Legacy] Browser error:", error);
   }
 
-  // Wait for token (either from polling or timeout)
   const token = await tokenPromise;
   clearInterval(pollInterval);
   clearTimeout(timeout);
@@ -145,6 +275,6 @@ export async function startOAuthLogin(onSuccess?: () => void): Promise<string | 
     return token;
   }
 
-  console.warn("[OAuth] No token received");
+  console.warn("[OAuth Legacy] No token received");
   return null;
 }

@@ -4,47 +4,49 @@ Esta guía explica cómo desplegar GastoFácil en Railway con independencia tota
 
 - **Backend propio** en Railway (Node.js + Express + tRPC)
 - **Base de datos propia** PostgreSQL en Railway
-- **Login con Google** directamente (sin Manus)
+- **Login con Google** via Firebase Authentication (sin Manus)
 - **App móvil** apuntando a tu propio servidor
 
 ---
 
-## Paso 1 — Crear credenciales de Google OAuth
+## Resumen de la arquitectura
 
-Necesitas crear un proyecto en Google Cloud Console para obtener el `Client ID` y `Client Secret`.
+```
+iPhone (Expo Go / APK)
+    │
+    ├── Firebase SDK ──→ Google Sign-In ──→ Firebase ID Token
+    │
+    ├── EXPO_PUBLIC_API_BASE_URL ──→ Railway Server
+    │       POST /api/auth/firebase (idToken)
+    │       ← session JWT
+    │
+    └── Railway Server
+            ├── Firebase Admin SDK (verifica ID tokens)
+            ├── PostgreSQL (Railway)
+            └── /uploads/ (archivos locales)
+```
 
-### 1.1 Crear proyecto en Google Cloud Console
+---
 
-1. Ve a [console.cloud.google.com](https://console.cloud.google.com)
-2. Haz clic en **"Nuevo proyecto"** → ponle nombre (ej. `GastoFacil`)
-3. Selecciona el proyecto recién creado
+## Credenciales ya configuradas
 
-### 1.2 Habilitar Google+ API
+Tu proyecto Firebase **GastoFacil** (`gastofacil-bd071`) ya está creado con:
 
-1. Ve a **APIs y servicios → Biblioteca**
-2. Busca **"Google+ API"** o **"Google Identity"** → habilítala
+- Google Sign-In habilitado en Firebase Authentication
+- App web registrada con ID `1:1008028683172:web:68495abd85643ec3578f31`
+- Firebase Admin SDK descargado
 
-### 1.3 Crear credenciales OAuth 2.0
+---
 
-1. Ve a **APIs y servicios → Credenciales**
-2. Haz clic en **"Crear credenciales" → "ID de cliente de OAuth 2.0"**
-3. Tipo de aplicación: **"Aplicación web"**
-4. Nombre: `GastoFácil Railway`
-5. En **"Orígenes autorizados de JavaScript"** agrega:
-   - `https://TU-DOMINIO.up.railway.app` *(lo obtienes en el Paso 3)*
-6. En **"URIs de redireccionamiento autorizados"** agrega:
-   - `https://TU-DOMINIO.up.railway.app/api/oauth/callback`
-7. Haz clic en **"Crear"**
-8. Copia el **Client ID** y **Client Secret** — los necesitarás en el Paso 3
+## Paso 1 — Obtener el Web Client ID de Firebase
 
-### 1.4 Configurar pantalla de consentimiento OAuth
+Para que Google Sign-In funcione en la app móvil nativa (iOS/Android), necesitas el **Web Client ID** de Firebase.
 
-1. Ve a **APIs y servicios → Pantalla de consentimiento de OAuth**
-2. Tipo de usuario: **Externo** → Crear
-3. Nombre de la app: `GastoFácil`
-4. Correo de soporte: tu correo
-5. Guarda y continúa (puedes omitir los campos opcionales)
-6. En **"Usuarios de prueba"** agrega tu correo de Google (mientras la app esté en modo prueba)
+1. Ve a [console.firebase.google.com](https://console.firebase.google.com/project/gastofacil-bd071/authentication/providers)
+2. Haz clic en **"Google"** en la lista de proveedores
+3. Copia el **"ID de cliente web (OAuth 2.0)"** — se ve como: `1008028683172-xxxx.apps.googleusercontent.com`
+
+Este valor va en la variable `EXPO_PUBLIC_FIREBASE_WEB_CLIENT_ID`.
 
 ---
 
@@ -90,7 +92,13 @@ git push -u origin main
 1. En tu proyecto de Railway, haz clic en **"New"** → **"Database"** → **"Add PostgreSQL"**
 2. Railway creará la base de datos y la variable `DATABASE_URL` automáticamente
 
-### 3.3 Configurar variables de entorno
+### 3.3 Obtener el dominio de Railway
+
+1. En tu servicio de Railway → **"Settings"** → **"Networking"**
+2. Haz clic en **"Generate Domain"**
+3. Copia el dominio (ej. `gastofacil-production.up.railway.app`)
+
+### 3.4 Configurar variables de entorno del servidor
 
 En Railway, ve a tu servicio → **"Variables"** y agrega:
 
@@ -98,10 +106,10 @@ En Railway, ve a tu servicio → **"Variables"** y agrega:
 |---|---|---|
 | `DATABASE_URL` | *(automático desde PostgreSQL)* | Conexión a la base de datos |
 | `JWT_SECRET` | *(genera uno aleatorio)* | Clave para firmar tokens JWT |
-| `GOOGLE_CLIENT_ID` | *(del Paso 1.3)* | Client ID de Google OAuth |
-| `GOOGLE_CLIENT_SECRET` | *(del Paso 1.3)* | Client Secret de Google OAuth |
-| `RAILWAY_PUBLIC_DOMAIN` | `TU-DOMINIO.up.railway.app` | Dominio público de Railway |
-| `OWNER_OPEN_ID` | *(tu Google sub)* | Tu ID de Google (ver nota abajo) |
+| `FIREBASE_PROJECT_ID` | `gastofacil-bd071` | ID del proyecto Firebase |
+| `FIREBASE_CLIENT_EMAIL` | `firebase-adminsdk-fbsvc@gastofacil-bd071.iam.gserviceaccount.com` | Email del service account |
+| `FIREBASE_PRIVATE_KEY` | *(ver abajo)* | Clave privada del Admin SDK |
+| `RAILWAY_PUBLIC_DOMAIN` | `gastofacil-production.up.railway.app` | Dominio público de Railway |
 | `NODE_ENV` | `production` | Modo producción |
 | `PORT` | `3000` | Puerto del servidor |
 
@@ -110,34 +118,143 @@ En Railway, ve a tu servicio → **"Variables"** y agrega:
 node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 ```
 
-**Obtener tu Google sub (OWNER_OPEN_ID):**
-Después del primer login, el servidor lo mostrará en los logs. También puedes obtenerlo desde [myaccount.google.com](https://myaccount.google.com) → tu perfil.
+**FIREBASE_PRIVATE_KEY** — Copia exactamente este valor (incluyendo los `\n`):
+```
+-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCyRwlq6RUwhinO\nJ/QghT6Fq0AD+FRqz8tr+lT6yLumTgyV9pJ25GSy0WdgeaCr1BwTkPlKNMbxDhV3\nOuj8vmGjjO4V1j+RYI2Ef134lnLcKjA78iDoeLjWyaqpKL3v9jwQeVMqaT48Gwgo\nkgNFCpPymGVc4Yep0G5sWVOvHQkvzCS2MbvGe6lJcrUlvEW5LVBmUwaVsvIFD4SP\n/PsyWq58DmCuOoCZjNGZcXSv0bEVLtPiDoXWT4Pvxg4ZkhQR77l33OzlNzOqSJwo\nvVW9TzdtHJru6eyIwltqL/UIUf74LIPiRrJlBWyr9S754OEjUIZt3RF9SoiQi4a+\nDk8cVzpNAgMBAAECggEAO0rF9pErs3ZDjCWcm35FQ4anpUpfpSCUCsb4oWnGgzKd\nG/kkUDd4yEI97Ae3qL5EUjuatZPlAIILIJrupzSYW6FBA/E8NhkTKBiGQ+mhrNi5\nLw7B5B9WdlUfFeCPfzH5Ww9G2imjgbEJ3xhkzv8MIpiNybzWdmN0fkOdQfXZutPP\n06O8PrNFuP4JzPd+dZeLvtd2WSpdfzsFND8M/Ezl+o8dLd1D5G03ntfcKiFVvWrr\ntv0YRrMEyYaZ+WigmAzGKTnipEMWbVMr+9Klve3lRlKejxx1bu9HL/RLkoLDFAXH\n+fZLI0RwximMMgzMx6nEy6M0/drBTBp5Y3tBRbM/7wKBgQDao3Hm4+wIfKmASkoS\nfZKMbTFs6DRXI3rQZxUHlS8WxLDEO65gJfXKGva39fdJLL8ZbuI5ETPovLzyagzT\nnEvM5Wls2N1AfotD2yO90jSVFk9nN7//fqFTOkubyA/rzemzQEjs66L9kCn1Og7Z\nqgUGFwLzpsm6hmjqxiaBZy+xlwKBgQDQvfYfzSBPU946AeDPQKGgYxqfHTjnAVtW\nBryiIPxf24cG7w0K9LaX6nIUv8FI6/JBP5XZYLDBl9+l9Z6P75cbmt2tNMBhuMRA\n1K8A+f6+RCDVbgQDNaLLlIL7c6l9FASB+sBBeKlJB7HCGg6usZmTpK4lyd5Vm6QQ\nEvteJHGnuwKBgH4LeCDaCTsjUzyol2dtiUz3rmTQwUvzIlx+8Pq8ILeJkTawCWlY\nuQhY3x9S58sBxvHMoRKxPjHQjUVbqiVcl756C3s60uLZkUP/U+2c/79raz9gPon2\n4N5wXyJiBfu1bCNwzhn4BrETqXy8ic8mW1sVbRg2cVndHyMqNQypBi/lAoGBAJk0\n44GBx5YRo0iF+l+DO12Bf5eLFimOeGASf76rYTBl6pvvNm51H9MuUt7hwtZnvp2f\nMreiXPkqJA8l0GQqYIj1SICI+C6BMyG2OGAKHKu/Sy37GlzUsBClhuFRifNwjsJr\nrVIgYndke1ZQU7hqR6LyupKnsFS68FaP6Ai3zOdjAoGARFWnsxWMr5sIL86Bkw6T\nHxVmqhVAdWBieiKHfggd06C9VaLOxiuOp8ZuT5vc3FYWrOtuCqYMtThJqgNB/hq0\nrhQ7HV2TxTjwZx5uUkez8yXrnGBV/ntxfiClDMDMKMgWqRdhaSgJ9AQUyWrxJcfJ\n3DQlaO5P40Qmw/HS+GD1Y10=\n-----END PRIVATE KEY-----
+```
 
-### 3.4 Obtener el dominio de Railway
-
-1. En tu servicio de Railway → **"Settings"** → **"Networking"**
-2. Haz clic en **"Generate Domain"**
-3. Copia el dominio (ej. `gastofacil-production.up.railway.app`)
-4. Actualiza la variable `RAILWAY_PUBLIC_DOMAIN` con ese dominio
-5. Vuelve al Paso 1.3 y agrega ese dominio en Google Cloud Console
+> **Importante**: En Railway, la clave privada debe tener `\n` literales (no saltos de línea reales). El servidor los convierte automáticamente.
 
 ---
 
-## Paso 4 — Configurar la app móvil para Railway
+## Paso 4 — Configurar variables de entorno de la app móvil
 
-Una vez que el servidor esté desplegado en Railway, necesitas actualizar la app móvil para que apunte al nuevo servidor.
+Estas variables van en el archivo `.env.local` del proyecto (para desarrollo) o en las variables de entorno de Expo/EAS (para producción).
 
-### 4.1 Actualizar EXPO_PUBLIC_API_BASE_URL
+### Variables para desarrollo local (`.env.local`)
 
-En el archivo `.env.local` del proyecto (o en Manus Secrets):
+```env
+# URL del servidor (Railway en producción, localhost en desarrollo)
+EXPO_PUBLIC_API_BASE_URL=https://gastofacil-production.up.railway.app
 
+# Firebase Web Config (del firebaseConfig de la consola)
+EXPO_PUBLIC_FIREBASE_API_KEY=AIzaSyCrUcaGjp11r1hip3t-jFBqvmR1uOaPVY4
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=gastofacil-bd071.firebaseapp.com
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=gastofacil-bd071
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=gastofacil-bd071.firebasestorage.app
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=1008028683172
+EXPO_PUBLIC_FIREBASE_APP_ID=1:1008028683172:web:68495abd85643ec3578f31
+
+# Web Client ID de Firebase (para Google Sign-In nativo en iOS/Android)
+# Obtenerlo de: Firebase Console → Authentication → Google → Web Client ID
+EXPO_PUBLIC_FIREBASE_WEB_CLIENT_ID=1008028683172-XXXX.apps.googleusercontent.com
 ```
-EXPO_PUBLIC_API_BASE_URL=https://TU-DOMINIO.up.railway.app
+
+---
+
+## Paso 5 — Configurar Google Sign-In para iOS/Android (nativo)
+
+Para que el Google Sign-In funcione en la app nativa (no web), necesitas configurar las plataformas en Firebase.
+
+### 5.1 Agregar app iOS en Firebase
+
+1. Ve a [Firebase Console → Configuración del proyecto](https://console.firebase.google.com/project/gastofacil-bd071/settings/general)
+2. Haz clic en el ícono de iOS (🍎)
+3. Bundle ID: copia el valor de `ios.bundleIdentifier` en `app.config.ts`
+4. Descarga el archivo `GoogleService-Info.plist`
+5. Colócalo en la raíz del proyecto
+
+### 5.2 Agregar app Android en Firebase
+
+1. En la misma página, haz clic en el ícono de Android
+2. Package name: copia el valor de `android.package` en `app.config.ts`
+3. Descarga el archivo `google-services.json`
+4. Colócalo en la raíz del proyecto
+
+### 5.3 Actualizar app.config.ts para los plugins
+
+Agrega los plugins de Google Sign-In en `app.config.ts`:
+
+```typescript
+plugins: [
+  "@react-native-google-signin/google-signin",
+  // ... otros plugins existentes
+]
 ```
 
-### 4.2 Publicar la app móvil
+---
 
-Para que la app móvil funcione de forma permanente (sin depender del sandbox de Manus):
+## Paso 6 — Verificar el deploy
+
+### 6.1 Verificar que el servidor funciona
+
+```bash
+curl https://gastofacil-production.up.railway.app/api/health
+# Debe responder: {"ok":true,"timestamp":...}
+```
+
+### 6.2 Probar el login
+
+1. Abre la app en Expo Go
+2. Toca **"Activar nube"**
+3. Se abrirá el diálogo de Google Sign-In
+4. Inicia sesión con tu cuenta de Google
+5. La app debería mostrar **"En la nube"** ✅
+
+---
+
+## Variables de entorno completas de referencia
+
+### Servidor (Railway Variables)
+
+```env
+# Base de datos (Railway la genera automáticamente)
+DATABASE_URL=postgresql://user:password@host:5432/railway
+
+# Seguridad
+JWT_SECRET=tu-clave-secreta-de-64-bytes-en-hex
+
+# Firebase Admin SDK
+FIREBASE_PROJECT_ID=gastofacil-bd071
+FIREBASE_CLIENT_EMAIL=firebase-adminsdk-fbsvc@gastofacil-bd071.iam.gserviceaccount.com
+FIREBASE_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----
+
+# Railway
+RAILWAY_PUBLIC_DOMAIN=gastofacil-production.up.railway.app
+NODE_ENV=production
+PORT=3000
+```
+
+### App móvil (`.env.local` o EAS Secrets)
+
+```env
+EXPO_PUBLIC_API_BASE_URL=https://gastofacil-production.up.railway.app
+EXPO_PUBLIC_FIREBASE_API_KEY=AIzaSyCrUcaGjp11r1hip3t-jFBqvmR1uOaPVY4
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=gastofacil-bd071.firebaseapp.com
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=gastofacil-bd071
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=gastofacil-bd071.firebasestorage.app
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=1008028683172
+EXPO_PUBLIC_FIREBASE_APP_ID=1:1008028683172:web:68495abd85643ec3578f31
+EXPO_PUBLIC_FIREBASE_WEB_CLIENT_ID=1008028683172-XXXX.apps.googleusercontent.com
+```
+
+---
+
+## Solución de problemas
+
+| Problema | Solución |
+|---|---|
+| `Firebase Admin SDK requires FIREBASE_PROJECT_ID...` | Verifica las 3 variables de Firebase en Railway Variables |
+| `Invalid Firebase ID token` | Verifica que `FIREBASE_PRIVATE_KEY` tenga `\n` literales, no saltos de línea |
+| `Error: DATABASE_URL is required` | Verifica que PostgreSQL esté conectado en Railway |
+| `JWT_SECRET is not configured` | Agrega la variable en Railway Variables |
+| La app no conecta al servidor | Verifica `EXPO_PUBLIC_API_BASE_URL` en la app |
+| Google Sign-In falla en iOS/Android | Verifica `EXPO_PUBLIC_FIREBASE_WEB_CLIENT_ID` y que la app esté registrada en Firebase |
+| Google Sign-In falla en web | Verifica que el dominio de Railway esté en los dominios autorizados de Firebase Auth |
+
+---
+
+## Publicar la app móvil
 
 **Opción A — Expo Go (desarrollo):**
 La app ya funciona en Expo Go escaneando el QR. Solo necesitas que el servidor de Railway esté activo.
@@ -151,76 +268,3 @@ La app ya funciona en Expo Go escaneando el QR. Solo necesitas que el servidor d
 
 **Opción C — App Store / Play Store:**
 Requiere cuentas de desarrollador de Apple ($99/año) o Google ($25 único). Consulta la [documentación de EAS](https://docs.expo.dev/build/introduction/).
-
----
-
-## Paso 5 — Verificar el deploy
-
-### 5.1 Verificar que el servidor funciona
-
-```bash
-curl https://TU-DOMINIO.up.railway.app/api/health
-# Debe responder: {"ok":true,"timestamp":...}
-```
-
-### 5.2 Probar el login
-
-1. Abre la app en Expo Go
-2. Toca **"Activar nube"**
-3. Se abrirá el navegador con el login de Google
-4. Inicia sesión con tu cuenta de Google
-5. La app debería mostrar **"En la nube"** ✅
-
----
-
-## Variables de entorno de referencia
-
-```env
-# Base de datos (Railway la genera automáticamente)
-DATABASE_URL=postgresql://user:password@host:5432/railway
-
-# Seguridad
-JWT_SECRET=tu-clave-secreta-de-64-bytes-en-hex
-
-# Google OAuth
-GOOGLE_CLIENT_ID=362133815767-xxxx.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=GOCSPX-xxxx
-
-# Railway
-RAILWAY_PUBLIC_DOMAIN=gastofacil-production.up.railway.app
-NODE_ENV=production
-PORT=3000
-
-# Opcional: tu Google sub para rol de admin
-OWNER_OPEN_ID=123456789012345678901
-```
-
----
-
-## Solución de problemas
-
-| Problema | Solución |
-|---|---|
-| `Error: DATABASE_URL is required` | Verifica que PostgreSQL esté conectado en Railway |
-| `Google OAuth: redirect_uri_mismatch` | Agrega la URL de Railway en Google Cloud Console |
-| `JWT_SECRET is not configured` | Agrega la variable en Railway Variables |
-| La app no conecta al servidor | Verifica `EXPO_PUBLIC_API_BASE_URL` en la app |
-| Login falla en producción | Verifica que el dominio de Railway esté en Google Cloud Console |
-
----
-
-## Arquitectura final
-
-```
-iPhone (Expo Go / APK)
-    │
-    ├── EXPO_PUBLIC_API_BASE_URL ──→ Railway Server
-    │                                    │
-    │                                    ├── PostgreSQL (Railway)
-    │                                    ├── Google OAuth (Google Cloud)
-    │                                    └── /uploads/ (archivos locales)
-    │
-    └── Login: Google OAuth via Railway
-```
-
-Con esta configuración, GastoFácil funciona completamente independiente de Manus.
