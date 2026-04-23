@@ -6,6 +6,30 @@ import { publicProcedure, router } from "./_core/trpc";
 import { invokeLLM } from "./_core/llm";
 import { storagePut } from "./storage";
 
+// Cache del tipo de cambio (se actualiza cada hora)
+let exchangeRateCache: { rate: number; updatedAt: number } | null = null;
+
+async function getUSDtoMXNRate(): Promise<number> {
+  const now = Date.now();
+  // Usar caché si tiene menos de 1 hora
+  if (exchangeRateCache && now - exchangeRateCache.updatedAt < 3600_000) {
+    return exchangeRateCache.rate;
+  }
+  try {
+    const res = await fetch("https://open.er-api.com/v6/latest/USD");
+    const data = await res.json();
+    const rate = data?.rates?.MXN;
+    if (typeof rate === "number" && rate > 0) {
+      exchangeRateCache = { rate, updatedAt: now };
+      return rate;
+    }
+  } catch (e) {
+    console.error("Error fetching exchange rate:", e);
+  }
+  // Fallback: tipo de cambio aproximado si falla la API
+  return exchangeRateCache?.rate ?? 17.33;
+}
+
 export const appRouter = router({
   system: systemRouter,
   auth: router({
@@ -14,6 +38,16 @@ export const appRouter = router({
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true } as const;
+    }),
+  }),
+
+  currency: router({
+    getRate: publicProcedure.query(async () => {
+      const rate = await getUSDtoMXNRate();
+      return {
+        usdToMxn: rate,
+        updatedAt: exchangeRateCache?.updatedAt ?? Date.now(),
+      };
     }),
   }),
 

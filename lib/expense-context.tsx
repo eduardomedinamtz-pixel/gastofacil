@@ -120,7 +120,8 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
 
   const getTotalByPeriod = useCallback(
     (startDate: string, endDate: string): number => {
-      return getExpensesByPeriod(startDate, endDate).reduce((sum, e) => sum + e.amount, 0);
+      // Siempre suma en MXN para comparaciones consistentes
+      return getExpensesByPeriod(startDate, endDate).reduce((sum, e) => sum + (e.amountMXN ?? e.amount), 0);
     },
     [getExpensesByPeriod]
   );
@@ -130,7 +131,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
       const filtered = getExpensesByPeriod(startDate, endDate);
       const result = {} as Record<CategoryId, number>;
       for (const expense of filtered) {
-        result[expense.categoryId] = (result[expense.categoryId] ?? 0) + expense.amount;
+        result[expense.categoryId] = (result[expense.categoryId] ?? 0) + (expense.amountMXN ?? expense.amount);
       }
       return result;
     },
@@ -142,7 +143,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
       const filtered = getExpensesByPeriod(startDate, endDate);
       const result: Record<string, number> = {};
       for (const expense of filtered) {
-        result[expense.date] = (result[expense.date] ?? 0) + expense.amount;
+        result[expense.date] = (result[expense.date] ?? 0) + (expense.amountMXN ?? expense.amount);
       }
       return result;
     },

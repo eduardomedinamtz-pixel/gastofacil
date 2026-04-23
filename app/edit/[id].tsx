@@ -22,10 +22,13 @@ import {
   CategoryId,
   PAYMENT_METHODS,
   PaymentMethod,
+  CURRENCIES,
+  Currency,
 } from "@/lib/expense-types";
 import { useColors } from "@/hooks/use-colors";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { trpc } from "@/lib/trpc";
 
 export default function EditExpenseScreen() {
   const colors = useColors();
@@ -36,6 +39,7 @@ export default function EditExpenseScreen() {
   const expense = getExpenseById(id ?? "");
 
   const [amount, setAmount] = useState(expense?.amount.toString() ?? "");
+  const [currency, setCurrency] = useState<Currency>(expense?.currency ?? "MXN");
   const [description, setDescription] = useState(expense?.description ?? "");
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>(
     expense?.categoryId ?? "other"
@@ -43,13 +47,17 @@ export default function EditExpenseScreen() {
   const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>(
     expense?.paymentMethod ?? "cash"
   );
-  const [date, setDate] = useState(
-    expense?.date ?? todayLocal()
-  );
+  const [date, setDate] = useState(expense?.date ?? todayLocal());
   const [receiptImage, setReceiptImage] = useState<string | null>(
     expense?.receiptImageUrl ?? null
   );
   const [isSaving, setIsSaving] = useState(false);
+
+  const exchangeRateQuery = trpc.currency.getRate.useQuery(undefined, {
+    staleTime: 3600_000,
+    retry: 1,
+  });
+  const usdToMxn = exchangeRateQuery.data?.usdToMxn ?? expense?.exchangeRate ?? 17.33;
 
   useEffect(() => {
     if (!expense) {
@@ -106,10 +114,15 @@ export default function EditExpenseScreen() {
     }
     if (!id) return;
 
+    const amountMXN = currency === "USD" ? amountNum * usdToMxn : amountNum;
+
     setIsSaving(true);
     try {
       await updateExpense(id, {
         amount: amountNum,
+        currency,
+        amountMXN,
+        exchangeRate: currency === "USD" ? usdToMxn : undefined,
         description: description.trim() ||
           CATEGORIES.find((c) => c.id === selectedCategory)?.name || "Gasto",
         categoryId: selectedCategory,
@@ -124,6 +137,12 @@ export default function EditExpenseScreen() {
       setIsSaving(false);
     }
   };
+
+  // Preview de conversión en tiempo real
+  const amountNum = parseFloat(amount.replace(",", "."));
+  const previewMXN = !isNaN(amountNum) && amountNum > 0 && currency === "USD"
+    ? amountNum * usdToMxn
+    : null;
 
   const styles = StyleSheet.create({
     header: {
@@ -156,14 +175,51 @@ export default function EditExpenseScreen() {
       textTransform: "uppercase",
       letterSpacing: 0.5,
     },
+    amountRow: {
+      flexDirection: "row",
+      gap: 8,
+      alignItems: "stretch",
+    },
+    currencyToggle: {
+      flexDirection: "row",
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: "hidden",
+    },
+    currencyBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 13,
+      alignItems: "center",
+      justifyContent: "center",
+      minWidth: 64,
+    },
+    currencyBtnText: {
+      fontSize: 13,
+      fontWeight: "700",
+    },
     amountInput: {
-      fontSize: 40,
-      fontWeight: "800",
+      flex: 1,
+      backgroundColor: colors.surface,
+      borderRadius: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      fontSize: 22,
+      fontWeight: "700",
       color: colors.foreground,
-      textAlign: "center",
-      paddingVertical: 16,
-      borderBottomWidth: 2,
-      borderBottomColor: colors.primary,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    conversionHint: {
+      marginTop: 6,
+      fontSize: 12,
+      color: colors.muted,
+      fontStyle: "italic",
+    },
+    rateHint: {
+      marginTop: 4,
+      fontSize: 11,
+      color: colors.muted,
     },
     textInput: {
       backgroundColor: colors.surface,
@@ -263,18 +319,61 @@ export default function EditExpenseScreen() {
         contentContainerStyle={{ paddingTop: 20, paddingBottom: 40 }}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Amount */}
+        {/* Amount + Currency */}
         <View style={styles.section}>
-          <Text style={styles.label}>Monto</Text>
-          <TextInput
-            style={styles.amountInput}
-            value={amount}
-            onChangeText={setAmount}
-            placeholder="$0.00"
-            placeholderTextColor={colors.border}
-            keyboardType="decimal-pad"
-            returnKeyType="done"
-          />
+          <Text style={styles.label}>Monto y moneda</Text>
+          <View style={styles.amountRow}>
+            {/* Currency toggle */}
+            <View style={styles.currencyToggle}>
+              {CURRENCIES.map((cur) => {
+                const isSelected = currency === cur.code;
+                return (
+                  <TouchableOpacity
+                    key={cur.code}
+                    style={[
+                      styles.currencyBtn,
+                      { backgroundColor: isSelected ? colors.primary : colors.surface },
+                    ]}
+                    onPress={() => setCurrency(cur.code)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={{ fontSize: 16 }}>{cur.flag}</Text>
+                    <Text
+                      style={[
+                        styles.currencyBtnText,
+                        { color: isSelected ? "#FFFFFF" : colors.muted },
+                      ]}
+                    >
+                      {cur.code}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Amount input */}
+            <TextInput
+              style={styles.amountInput}
+              value={amount}
+              onChangeText={setAmount}
+              placeholder="0.00"
+              placeholderTextColor={colors.border}
+              keyboardType="decimal-pad"
+              returnKeyType="done"
+            />
+          </View>
+
+          {/* Conversion preview */}
+          {previewMXN !== null && (
+            <Text style={styles.conversionHint}>
+              ≈ ${previewMXN.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN
+            </Text>
+          )}
+          {currency === "USD" && (
+            <Text style={styles.rateHint}>
+              Tipo de cambio: 1 USD = ${usdToMxn.toFixed(2)} MXN
+            </Text>
+          )}
         </View>
 
         {/* Payment Method */}
@@ -429,7 +528,7 @@ function getCategoryEmoji(id: CategoryId): string {
     education: "📚",
     work: "💼",
     travel: "✈️",
-    other: "📦",
+    other: "📌",
   };
-  return map[id] ?? "📦";
+  return map[id] ?? "📌";
 }

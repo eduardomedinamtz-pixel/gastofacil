@@ -15,7 +15,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
-import { CATEGORIES, CategoryId, PAYMENT_METHODS, PaymentMethod } from "@/lib/expense-types";
+import { CATEGORIES, CategoryId, PAYMENT_METHODS, PaymentMethod, CURRENCIES, Currency } from "@/lib/expense-types";
 import { useColors } from "@/hooks/use-colors";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
@@ -29,6 +29,7 @@ export default function AddExpenseScreen() {
   const { addExpense } = useExpenses();
 
   const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState<Currency>("MXN");
   const [description, setDescription] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>("other");
   const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>("cash");
@@ -38,6 +39,12 @@ export default function AddExpenseScreen() {
   const [isSaving, setIsSaving] = useState(false);
 
   const processReceiptMutation = trpc.expenses.processReceipt.useMutation();
+  const exchangeRateQuery = trpc.currency.getRate.useQuery(undefined, {
+    staleTime: 3600_000, // 1 hora
+    retry: 1,
+  });
+
+  const usdToMxn = exchangeRateQuery.data?.usdToMxn ?? 17.33;
 
   const handleScanReceipt = async (useCamera: boolean) => {
     try {
@@ -123,10 +130,15 @@ export default function AddExpenseScreen() {
       return;
     }
 
+    const amountMXN = currency === "USD" ? amountNum * usdToMxn : amountNum;
+
     setIsSaving(true);
     try {
       await addExpense({
         amount: amountNum,
+        currency,
+        amountMXN,
+        exchangeRate: currency === "USD" ? usdToMxn : undefined,
         description: description.trim() || CATEGORIES.find((c) => c.id === selectedCategory)?.name || "Gasto",
         categoryId: selectedCategory,
         date,
@@ -137,6 +149,7 @@ export default function AddExpenseScreen() {
       setDescription("");
       setSelectedCategory("other");
       setSelectedPayment("cash");
+      setCurrency("MXN");
       setDate(todayLocal());
       setReceiptImage(null);
       router.replace("/(tabs)");
@@ -146,6 +159,12 @@ export default function AddExpenseScreen() {
       setIsSaving(false);
     }
   };
+
+  // Calcular equivalente en tiempo real para mostrar al usuario
+  const amountNum = parseFloat(amount.replace(",", "."));
+  const previewMXN = !isNaN(amountNum) && amountNum > 0 && currency === "USD"
+    ? amountNum * usdToMxn
+    : null;
 
   const styles = StyleSheet.create({
     header: {
@@ -161,7 +180,6 @@ export default function AddExpenseScreen() {
       fontWeight: "700",
       color: colors.foreground,
       flex: 1,
-      textAlign: "center",
     },
     section: {
       paddingHorizontal: 16,
@@ -175,89 +193,112 @@ export default function AddExpenseScreen() {
       textTransform: "uppercase",
       letterSpacing: 0.5,
     },
+    amountRow: {
+      flexDirection: "row",
+      gap: 8,
+      alignItems: "stretch",
+    },
+    currencyToggle: {
+      flexDirection: "row",
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: "hidden",
+    },
+    currencyBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 13,
+      alignItems: "center",
+      justifyContent: "center",
+      minWidth: 64,
+    },
+    currencyBtnText: {
+      fontSize: 13,
+      fontWeight: "700",
+    },
     amountInput: {
-      fontSize: 40,
-      fontWeight: "800",
+      flex: 1,
+      backgroundColor: colors.surface,
+      borderRadius: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      fontSize: 22,
+      fontWeight: "700",
       color: colors.foreground,
-      textAlign: "center",
-      paddingVertical: 16,
-      borderBottomWidth: 2,
-      borderBottomColor: colors.primary,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    conversionHint: {
+      marginTop: 6,
+      fontSize: 12,
+      color: colors.muted,
+      fontStyle: "italic",
+    },
+    rateHint: {
+      marginTop: 4,
+      fontSize: 11,
+      color: colors.muted,
     },
     textInput: {
       backgroundColor: colors.surface,
       borderRadius: 12,
       paddingHorizontal: 16,
-      paddingVertical: 12,
+      paddingVertical: 13,
       fontSize: 15,
       color: colors.foreground,
       borderWidth: 1,
       borderColor: colors.border,
-    },
-    categoryChip: {
-      flexDirection: "row",
-      alignItems: "center",
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: 20,
-      marginRight: 8,
-      marginBottom: 8,
-      borderWidth: 1.5,
-    },
-    categoryChipText: {
-      fontSize: 12,
-      fontWeight: "600",
-      marginLeft: 4,
     },
     paymentButton: {
       flex: 1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      paddingVertical: 12,
-      borderRadius: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 8,
+      borderRadius: 10,
       borderWidth: 1.5,
-      gap: 6,
+      gap: 4,
     },
     paymentButtonText: {
-      fontSize: 13,
-      fontWeight: "700",
+      fontSize: 11,
+      fontWeight: "600",
+    },
+    categoryChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 20,
+      borderWidth: 1.5,
+      margin: 3,
+      gap: 4,
+    },
+    categoryChipText: {
+      fontSize: 12,
+      fontWeight: "600",
     },
     scanButton: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: colors.surface,
-      borderRadius: 12,
       paddingVertical: 14,
+      borderRadius: 12,
       borderWidth: 1.5,
-      borderColor: colors.primary,
       borderStyle: "dashed",
+      borderColor: colors.primary,
       gap: 8,
     },
     scanButtonText: {
-      fontSize: 15,
-      fontWeight: "600",
       color: colors.primary,
+      fontWeight: "600",
+      fontSize: 15,
     },
     receiptPreview: {
       width: "100%",
-      height: 160,
+      height: 180,
       borderRadius: 12,
       resizeMode: "cover",
-    },
-    saveButton: {
-      marginHorizontal: 16,
-      marginBottom: 24,
-      backgroundColor: colors.primary,
-      borderRadius: 14,
-      paddingVertical: 16,
-      alignItems: "center",
-    },
-    saveButtonText: {
-      fontSize: 16,
-      fontWeight: "700",
-      color: "#FFFFFF",
     },
     processingOverlay: {
       position: "absolute",
@@ -276,6 +317,18 @@ export default function AddExpenseScreen() {
       marginTop: 8,
       fontWeight: "600",
     },
+    saveButton: {
+      margin: 16,
+      backgroundColor: colors.primary,
+      borderRadius: 14,
+      paddingVertical: 16,
+      alignItems: "center",
+    },
+    saveButtonText: {
+      color: "#FFFFFF",
+      fontSize: 16,
+      fontWeight: "700",
+    },
   });
 
   return (
@@ -285,18 +338,62 @@ export default function AddExpenseScreen() {
       </View>
 
       <ScrollView contentContainerStyle={{ paddingTop: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-        {/* Amount */}
+        {/* Amount + Currency */}
         <View style={styles.section}>
-          <Text style={styles.label}>Monto</Text>
-          <TextInput
-            style={styles.amountInput}
-            value={amount}
-            onChangeText={setAmount}
-            placeholder="$0.00"
-            placeholderTextColor={colors.border}
-            keyboardType="decimal-pad"
-            returnKeyType="done"
-          />
+          <Text style={styles.label}>Monto y moneda</Text>
+          <View style={styles.amountRow}>
+            {/* Currency toggle */}
+            <View style={styles.currencyToggle}>
+              {CURRENCIES.map((cur) => {
+                const isSelected = currency === cur.code;
+                return (
+                  <TouchableOpacity
+                    key={cur.code}
+                    style={[
+                      styles.currencyBtn,
+                      { backgroundColor: isSelected ? colors.primary : colors.surface },
+                    ]}
+                    onPress={() => setCurrency(cur.code)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={{ fontSize: 16 }}>{cur.flag}</Text>
+                    <Text
+                      style={[
+                        styles.currencyBtnText,
+                        { color: isSelected ? "#FFFFFF" : colors.muted },
+                      ]}
+                    >
+                      {cur.code}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Amount input */}
+            <TextInput
+              style={styles.amountInput}
+              value={amount}
+              onChangeText={setAmount}
+              placeholder={currency === "USD" ? "0.00" : "0.00"}
+              placeholderTextColor={colors.border}
+              keyboardType="decimal-pad"
+              returnKeyType="done"
+            />
+          </View>
+
+          {/* Conversion preview */}
+          {previewMXN !== null && (
+            <Text style={styles.conversionHint}>
+              ≈ ${previewMXN.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN
+            </Text>
+          )}
+          {currency === "USD" && (
+            <Text style={styles.rateHint}>
+              Tipo de cambio: 1 USD = ${usdToMxn.toFixed(2)} MXN
+              {exchangeRateQuery.isLoading ? " (actualizando...)" : ""}
+            </Text>
+          )}
         </View>
 
         {/* Payment Method */}
@@ -453,7 +550,7 @@ function getCategoryEmoji(id: CategoryId): string {
     education: "📚",
     work: "💼",
     travel: "✈️",
-    other: "📦",
+    other: "📌",
   };
-  return map[id] ?? "📦";
+  return map[id] ?? "📌";
 }

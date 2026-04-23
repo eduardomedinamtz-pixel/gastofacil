@@ -1,5 +1,23 @@
 // Types for GastoFácil expense tracking
 
+export type Currency = "MXN" | "USD";
+
+export interface CurrencyInfo {
+  code: Currency;
+  symbol: string;
+  name: string;
+  flag: string;
+}
+
+export const CURRENCIES: CurrencyInfo[] = [
+  { code: "MXN", symbol: "$", name: "Peso mexicano", flag: "🇲🇽" },
+  { code: "USD", symbol: "$", name: "Dólar americano", flag: "🇺🇸" },
+];
+
+export function getCurrencyInfo(code: Currency): CurrencyInfo {
+  return CURRENCIES.find((c) => c.code === code) ?? CURRENCIES[0];
+}
+
 export type PaymentMethod = "cash" | "credit" | "debit";
 
 export interface PaymentMethodInfo {
@@ -40,7 +58,10 @@ export interface Category {
 
 export interface Expense {
   id: string;
-  amount: number;
+  amount: number;        // Monto en la moneda original
+  currency: Currency;    // Moneda del gasto (MXN o USD)
+  amountMXN: number;     // Equivalente en MXN (para cálculos y comparaciones)
+  exchangeRate?: number; // Tipo de cambio usado al guardar (solo si currency=USD)
   description: string;
   categoryId: CategoryId;
   date: string; // ISO date string YYYY-MM-DD

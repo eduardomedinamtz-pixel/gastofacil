@@ -20,8 +20,18 @@ import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import * as Sharing from "expo-sharing";
 import * as FileSystem from "expo-file-system/legacy";
 
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(amount);
+function formatCurrency(amount: number, currency = "MXN") {
+  return new Intl.NumberFormat("es-MX", { style: "currency", currency }).format(amount);
+}
+
+function formatExpenseAmount(expense: Expense): string {
+  if (!expense.currency || expense.currency === "MXN") {
+    return formatCurrency(expense.amount, "MXN");
+  }
+  // USD: mostrar monto original + equivalente MXN
+  const usdStr = `$${expense.amount.toFixed(2)} USD`;
+  const mxnStr = expense.amountMXN ? ` (≈${formatCurrency(expense.amountMXN, "MXN")})` : "";
+  return usdStr + mxnStr;
 }
 
 function formatDate(dateStr: string) {
@@ -78,12 +88,15 @@ export default function HistoryScreen() {
 
   const handleExportCSV = async () => {
     try {
-      const headers = "Fecha,Descripción,Categoría,Monto,Método de Pago\n";
+      const headers = "Fecha,Descripción,Categoría,Monto,Moneda,Equivalente MXN,Tipo de Cambio,Método de Pago\n";
       const rows = expenses
         .map((e) => {
           const cat = getCategoryById(e.categoryId);
           const pm = getPaymentMethodById(e.paymentMethod ?? "cash");
-          return `${e.date},"${e.description}","${cat.name}",${e.amount},"${pm.name}"`;
+          const cur = e.currency ?? "MXN";
+          const mxn = e.amountMXN ?? e.amount;
+          const rate = e.exchangeRate ? e.exchangeRate.toFixed(4) : "";
+          return `${e.date},"${e.description}","${cat.name}",${e.amount},${cur},${mxn.toFixed(2)},${rate},"${pm.name}"`;
         })
         .join("\n");
       const csv = headers + rows;
@@ -352,7 +365,7 @@ export default function HistoryScreen() {
         data={grouped}
         keyExtractor={(item) => item.date}
         renderItem={({ item: group }) => {
-          const dayTotal = group.items.reduce((sum, e) => sum + e.amount, 0);
+          const dayTotal = group.items.reduce((sum, e) => sum + (e.amountMXN ?? e.amount), 0);
           return (
             <View>
               <View style={styles.dateHeader}>
@@ -380,7 +393,7 @@ export default function HistoryScreen() {
                       </Text>
                     </View>
                     </View>
-                    <Text style={styles.expenseAmount}>{formatCurrency(expense.amount)}</Text>
+                    <Text numberOfLines={2} style={[styles.expenseAmount, { textAlign: "right", maxWidth: 120 }]}>{formatExpenseAmount(expense)}</Text>
                     <TouchableOpacity
                       style={styles.editButton}
                       onPress={() => router.push(`/edit/${expense.id}`)}

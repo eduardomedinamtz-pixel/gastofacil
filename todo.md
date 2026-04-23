@@ -83,3 +83,15 @@
 ## Bug: Zona Horaria en Historial
 - [x] Corregir formateo de fecha en historial (new Date("YYYY-MM-DD") interpreta UTC, no local)
 - [x] Verificar que el mismo bug no afecte el Dashboard ni la pantalla Home
+
+## Soporte de Múltiples Monedas
+- [x] Investigar API de tipo de cambio gratuita (open.er-api.com)
+- [x] Agregar endpoint currency.getRate al servidor tRPC
+- [x] Agregar campos currency, amountMXN y exchangeRate a la interfaz Expense
+- [x] Agregar selector de moneda (MXN/USD) en formulario de agregar gasto
+- [x] Agregar selector de moneda en formulario de editar gasto
+- [x] Convertir automáticamente USD a MXN al guardar usando tipo de cambio actual
+- [x] Mostrar monto original + equivalente MXN en historial
+- [x] Mostrar tipo de cambio actual en la app al seleccionar USD
+- [x] Usar amountMXN para todos los cálculos de totales y gráficas
+- [x] Actualizar exportación CSV con columnas de moneda original y equivalente MXN

@@ -96,10 +96,12 @@ describe("date-utils", () => {
 
 describe("expense calculations", () => {
   const mockExpenses: Expense[] = [
-    { id: "1", amount: 100, description: "Lunch", categoryId: "food", date: "2026-04-01", createdAt: "2026-04-01T12:00:00Z", paymentMethod: "cash" },
-    { id: "2", amount: 50, description: "Taxi", categoryId: "transport", date: "2026-04-01", createdAt: "2026-04-01T14:00:00Z", paymentMethod: "credit" },
-    { id: "3", amount: 200, description: "Groceries", categoryId: "food", date: "2026-04-02", createdAt: "2026-04-02T10:00:00Z", paymentMethod: "debit" },
-    { id: "4", amount: 75, description: "Medicine", categoryId: "health", date: "2026-04-15", createdAt: "2026-04-15T09:00:00Z", paymentMethod: "cash" },
+    { id: "1", amount: 100, currency: "MXN", amountMXN: 100, description: "Lunch", categoryId: "food", date: "2026-04-01", createdAt: "2026-04-01T12:00:00Z", paymentMethod: "cash" },
+    { id: "2", amount: 50, currency: "MXN", amountMXN: 50, description: "Taxi", categoryId: "transport", date: "2026-04-01", createdAt: "2026-04-01T14:00:00Z", paymentMethod: "credit" },
+    { id: "3", amount: 200, currency: "MXN", amountMXN: 200, description: "Groceries", categoryId: "food", date: "2026-04-02", createdAt: "2026-04-02T10:00:00Z", paymentMethod: "debit" },
+    { id: "4", amount: 75, currency: "MXN", amountMXN: 75, description: "Medicine", categoryId: "health", date: "2026-04-15", createdAt: "2026-04-15T09:00:00Z", paymentMethod: "cash" },
+    // USD expense: $10 USD ≈ $173.30 MXN
+    { id: "5", amount: 10, currency: "USD", amountMXN: 173.30, exchangeRate: 17.33, description: "Netflix", categoryId: "entertainment", date: "2026-04-10", createdAt: "2026-04-10T10:00:00Z", paymentMethod: "credit" },
   ];
 
   function getExpensesByPeriod(expenses: Expense[], start: string, end: string) {
@@ -107,14 +109,14 @@ describe("expense calculations", () => {
   }
 
   function getTotalByPeriod(expenses: Expense[], start: string, end: string) {
-    return getExpensesByPeriod(expenses, start, end).reduce((sum, e) => sum + e.amount, 0);
+    return getExpensesByPeriod(expenses, start, end).reduce((sum, e) => sum + (e.amountMXN ?? e.amount), 0);
   }
 
   function getExpensesByCategory(expenses: Expense[], start: string, end: string): Record<CategoryId, number> {
     const filtered = getExpensesByPeriod(expenses, start, end);
     const result = {} as Record<CategoryId, number>;
     for (const expense of filtered) {
-      result[expense.categoryId] = (result[expense.categoryId] ?? 0) + expense.amount;
+      result[expense.categoryId] = (result[expense.categoryId] ?? 0) + (expense.amountMXN ?? expense.amount);
     }
     return result;
   }
@@ -124,16 +126,19 @@ describe("expense calculations", () => {
     expect(filtered).toHaveLength(2);
   });
 
-  it("should calculate total by period", () => {
+  it("should calculate total by period in MXN", () => {
+    // 100+50+200+75 MXN + 173.30 MXN (10 USD) = 598.30
     const total = getTotalByPeriod(mockExpenses, "2026-04-01", "2026-04-30");
-    expect(total).toBe(425);
+    expect(total).toBeCloseTo(598.30, 1);
   });
 
-  it("should calculate expenses by category", () => {
+  it("should calculate expenses by category in MXN", () => {
     const byCategory = getExpensesByCategory(mockExpenses, "2026-04-01", "2026-04-30");
     expect(byCategory.food).toBe(300);
     expect(byCategory.transport).toBe(50);
     expect(byCategory.health).toBe(75);
+    // entertainment: 10 USD = 173.30 MXN
+    expect(byCategory.entertainment).toBeCloseTo(173.30, 1);
   });
 
   it("should return 0 total for empty period", () => {

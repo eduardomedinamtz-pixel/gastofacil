@@ -11,7 +11,7 @@ import {
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
-import { getCategoryById, CATEGORIES } from "@/lib/expense-types";
+import { getCategoryById, CATEGORIES, Expense } from "@/lib/expense-types";
 import { useColors } from "@/hooks/use-colors";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
@@ -27,8 +27,15 @@ function getLast7Days() {
   return lastNDays(7);
 }
 
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(amount);
+function formatCurrency(amount: number, currency = "MXN") {
+  return new Intl.NumberFormat("es-MX", { style: "currency", currency }).format(amount);
+}
+
+function formatExpenseAmount(expense: Expense): string {
+  if (!expense.currency || expense.currency === "MXN") {
+    return `-${formatCurrency(expense.amount, "MXN")}`;
+  }
+  return `-$${expense.amount.toFixed(2)} USD`;
 }
 
 function formatDate(dateStr: string) {
@@ -254,7 +261,7 @@ export default function HomeScreen() {
                 </Text>
                 <Text style={styles.expenseDate}>{formatDate(item.date)}</Text>
               </View>
-              <Text style={styles.expenseAmount}>-{formatCurrency(item.amount)}</Text>
+              <Text style={styles.expenseAmount}>{formatExpenseAmount(item)}</Text>
             </View>
           );
         }}
