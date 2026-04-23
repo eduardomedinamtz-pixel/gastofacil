@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
-import { getCategoryById, CATEGORIES, CategoryId, Expense } from "@/lib/expense-types";
+import { getCategoryById, CATEGORIES, CategoryId, Expense, PAYMENT_METHODS, PaymentMethod, getPaymentMethodById } from "@/lib/expense-types";
 import { useColors } from "@/hooks/use-colors";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
@@ -43,6 +43,7 @@ export default function HistoryScreen() {
   const { expenses, deleteExpense } = useExpenses();
   const [search, setSearch] = useState("");
   const [filterCategory, setFilterCategory] = useState<CategoryId | "all">("all");
+  const [filterPayment, setFilterPayment] = useState<PaymentMethod | "all">("all");
 
   const filtered = useMemo(() => {
     return expenses.filter((e) => {
@@ -51,9 +52,10 @@ export default function HistoryScreen() {
         e.description.toLowerCase().includes(search.toLowerCase()) ||
         getCategoryById(e.categoryId).name.toLowerCase().includes(search.toLowerCase());
       const matchCategory = filterCategory === "all" || e.categoryId === filterCategory;
-      return matchSearch && matchCategory;
+      const matchPayment = filterPayment === "all" || e.paymentMethod === filterPayment;
+      return matchSearch && matchCategory && matchPayment;
     });
-  }, [expenses, search, filterCategory]);
+  }, [expenses, search, filterCategory, filterPayment]);
 
   const grouped = useMemo(() => groupByDate(filtered), [filtered]);
 
@@ -74,11 +76,12 @@ export default function HistoryScreen() {
 
   const handleExportCSV = async () => {
     try {
-      const headers = "Fecha,Descripción,Categoría,Monto\n";
+      const headers = "Fecha,Descripción,Categoría,Monto,Método de Pago\n";
       const rows = expenses
         .map((e) => {
           const cat = getCategoryById(e.categoryId);
-          return `${e.date},"${e.description}","${cat.name}",${e.amount}`;
+          const pm = getPaymentMethodById(e.paymentMethod ?? "cash");
+          return `${e.date},"${e.description}","${cat.name}",${e.amount},"${pm.name}"`;
         })
         .join("\n");
       const csv = headers + rows;
@@ -251,6 +254,43 @@ export default function HistoryScreen() {
         )}
       </View>
 
+      {/* Payment Method Filters */}
+      <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
+        <TouchableOpacity
+          style={[
+            styles.filterChip,
+            {
+              backgroundColor: filterPayment === "all" ? colors.primary + "22" : colors.surface,
+              borderColor: filterPayment === "all" ? colors.primary : colors.border,
+            },
+          ]}
+          onPress={() => setFilterPayment("all")}
+          activeOpacity={0.7}
+        >
+          <Text style={[styles.filterChipText, { color: filterPayment === "all" ? colors.primary : colors.muted }]}>
+            Todos
+          </Text>
+        </TouchableOpacity>
+        {PAYMENT_METHODS.map((pm) => (
+          <TouchableOpacity
+            key={pm.id}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: filterPayment === pm.id ? pm.color + "22" : colors.surface,
+                borderColor: filterPayment === pm.id ? pm.color : colors.border,
+              },
+            ]}
+            onPress={() => setFilterPayment(pm.id)}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.filterChipText, { color: filterPayment === pm.id ? pm.color : colors.muted }]}>
+              {pm.id === "cash" ? "Efectivo" : pm.id === "credit" ? "Crédito" : "Débito"}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       {/* Category Filters */}
       <ScrollView
         horizontal
@@ -327,7 +367,13 @@ export default function HistoryScreen() {
                       <Text style={styles.expenseDescription} numberOfLines={1}>
                         {expense.description || category.name}
                       </Text>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 }}>
                       <Text style={styles.expenseCategoryName}>{category.name}</Text>
+                      <Text style={{ fontSize: 10, color: colors.muted }}>·</Text>
+                      <Text style={[styles.expenseCategoryName, { color: getPaymentMethodById(expense.paymentMethod ?? "cash").color, fontWeight: "600" }]}>
+                        {expense.paymentMethod === "cash" ? "Efectivo" : expense.paymentMethod === "credit" ? "Crédito" : "Débito"}
+                      </Text>
+                    </View>
                     </View>
                     <Text style={styles.expenseAmount}>{formatCurrency(expense.amount)}</Text>
                     <TouchableOpacity

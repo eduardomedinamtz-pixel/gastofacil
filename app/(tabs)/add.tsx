@@ -15,9 +15,10 @@ import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
-import { CATEGORIES, CategoryId } from "@/lib/expense-types";
+import { CATEGORIES, CategoryId, PAYMENT_METHODS, PaymentMethod } from "@/lib/expense-types";
 import { useColors } from "@/hooks/use-colors";
 import { IconSymbol } from "@/components/ui/icon-symbol";
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { trpc } from "@/lib/trpc";
 
 export default function AddExpenseScreen() {
@@ -28,6 +29,7 @@ export default function AddExpenseScreen() {
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>("other");
+  const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>("cash");
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -67,7 +69,6 @@ export default function AddExpenseScreen() {
       setIsProcessing(true);
 
       try {
-        // Upload and process the receipt
         const base64 = asset.base64;
         if (!base64) {
           Alert.alert("Error", "No se pudo leer la imagen.");
@@ -84,6 +85,7 @@ export default function AddExpenseScreen() {
         if (ocrResult.description) setDescription(ocrResult.description);
         if (ocrResult.categoryId) setSelectedCategory(ocrResult.categoryId as CategoryId);
         if (ocrResult.date) setDate(ocrResult.date);
+        if ((ocrResult as any).paymentMethod) setSelectedPayment((ocrResult as any).paymentMethod as PaymentMethod);
 
         Alert.alert(
           "¡Recibo procesado!",
@@ -126,11 +128,13 @@ export default function AddExpenseScreen() {
         description: description.trim() || CATEGORIES.find((c) => c.id === selectedCategory)?.name || "Gasto",
         categoryId: selectedCategory,
         date,
+        paymentMethod: selectedPayment,
         receiptImageUrl: receiptImage ?? undefined,
       });
       setAmount("");
       setDescription("");
       setSelectedCategory("other");
+      setSelectedPayment("cash");
       setDate(new Date().toISOString().split("T")[0]);
       setReceiptImage(null);
       router.replace("/(tabs)");
@@ -203,6 +207,20 @@ export default function AddExpenseScreen() {
       fontWeight: "600",
       marginLeft: 4,
     },
+    paymentButton: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 12,
+      borderRadius: 12,
+      borderWidth: 1.5,
+      gap: 6,
+    },
+    paymentButtonText: {
+      fontSize: 13,
+      fontWeight: "700",
+    },
     scanButton: {
       flexDirection: "row",
       alignItems: "center",
@@ -260,7 +278,6 @@ export default function AddExpenseScreen() {
 
   return (
     <ScreenContainer containerClassName="bg-background">
-      {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Nuevo Gasto</Text>
       </View>
@@ -278,6 +295,45 @@ export default function AddExpenseScreen() {
             keyboardType="decimal-pad"
             returnKeyType="done"
           />
+        </View>
+
+        {/* Payment Method */}
+        <View style={styles.section}>
+          <Text style={styles.label}>Método de pago</Text>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {PAYMENT_METHODS.map((pm) => {
+              const isSelected = selectedPayment === pm.id;
+              return (
+                <TouchableOpacity
+                  key={pm.id}
+                  style={[
+                    styles.paymentButton,
+                    {
+                      backgroundColor: isSelected ? pm.color + "20" : colors.surface,
+                      borderColor: isSelected ? pm.color : colors.border,
+                    },
+                  ]}
+                  onPress={() => setSelectedPayment(pm.id)}
+                  activeOpacity={0.7}
+                >
+                  <MaterialIcons
+                    name={pm.icon as any}
+                    size={18}
+                    color={isSelected ? pm.color : colors.muted}
+                  />
+                  <Text
+                    style={[
+                      styles.paymentButtonText,
+                      { color: isSelected ? pm.color : colors.muted },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {pm.id === "cash" ? "Efectivo" : pm.id === "credit" ? "Crédito" : "Débito"}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {/* Scan Receipt */}

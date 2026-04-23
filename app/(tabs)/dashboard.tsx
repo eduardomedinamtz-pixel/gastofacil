@@ -10,7 +10,7 @@ import {
 import Svg, { G, Path, Circle, Rect, Text as SvgText } from "react-native-svg";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
-import { getCategoryById, CATEGORIES, CategoryId } from "@/lib/expense-types";
+import { getCategoryById, CATEGORIES, CategoryId, PAYMENT_METHODS, PaymentMethod, getPaymentMethodById } from "@/lib/expense-types";
 import { useColors } from "@/hooks/use-colors";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -136,12 +136,22 @@ export default function DashboardScreen() {
   const colors = useColors();
   const [viewMode, setViewMode] = useState<ViewMode>("category");
   const [period, setPeriod] = useState<Period>("month");
-  const { getExpensesByCategory, getExpensesByDay, getTotalByPeriod } = useExpenses();
+  const { getExpensesByCategory, getExpensesByDay, getTotalByPeriod, getExpensesByPeriod } = useExpenses();
 
   const { start, end, label } = getPeriodRange(period);
   const total = getTotalByPeriod(start, end);
   const categoryTotals = getExpensesByCategory(start, end);
   const dayTotals = getExpensesByDay(start, end);
+  const periodExpenses = getExpensesByPeriod(start, end);
+
+  const paymentTotals = useMemo(() => {
+    const result = {} as Record<PaymentMethod, number>;
+    for (const e of periodExpenses) {
+      const pm = (e.paymentMethod ?? "cash") as PaymentMethod;
+      result[pm] = (result[pm] ?? 0) + e.amount;
+    }
+    return result;
+  }, [periodExpenses]);
 
   // Category data for donut
   const categoryData = useMemo(() => {
@@ -429,6 +439,27 @@ export default function DashboardScreen() {
             </Text>
           </View>
         </View>
+
+        {/* Payment Method Breakdown */}
+        {total > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Por método de pago</Text>
+            {PAYMENT_METHODS.map((pm) => {
+              const pmTotal = paymentTotals[pm.id] ?? 0;
+              const pct = total > 0 ? (pmTotal / total) * 100 : 0;
+              return (
+                <View key={pm.id} style={styles.categoryRow}>
+                  <View style={[styles.categoryDot, { backgroundColor: pm.color }]} />
+                  <Text style={styles.categoryName}>
+                    {pm.id === "cash" ? "Efectivo" : pm.id === "credit" ? "Tarjeta de crédito" : "Tarjeta de débito"}
+                  </Text>
+                  <Text style={styles.categoryPercent}>{pct.toFixed(1)}%</Text>
+                  <Text style={styles.categoryAmount}>{formatCurrency(pmTotal)}</Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
 
         {total === 0 ? (
           <Text style={styles.emptyText}>No hay gastos en este período</Text>

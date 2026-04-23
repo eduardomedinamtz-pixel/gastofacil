@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CATEGORIES, getCategoryById } from "../lib/expense-types";
+import { CATEGORIES, getCategoryById, PAYMENT_METHODS, getPaymentMethodById } from "../lib/expense-types";
 import type { Expense, CategoryId } from "../lib/expense-types";
 
 describe("expense-types", () => {
@@ -28,12 +28,44 @@ describe("expense-types", () => {
   });
 });
 
+describe("payment-methods", () => {
+  it("should have 3 payment methods", () => {
+    expect(PAYMENT_METHODS).toHaveLength(3);
+  });
+
+  it("should return correct payment method by id", () => {
+    const cash = getPaymentMethodById("cash");
+    expect(cash.id).toBe("cash");
+    expect(cash.name).toBe("Efectivo");
+
+    const credit = getPaymentMethodById("credit");
+    expect(credit.id).toBe("credit");
+
+    const debit = getPaymentMethodById("debit");
+    expect(debit.id).toBe("debit");
+  });
+
+  it("should fallback to cash for unknown method", () => {
+    const unknown = getPaymentMethodById("unknown" as any);
+    expect(unknown.id).toBe("cash");
+  });
+
+  it("all payment methods should have required fields", () => {
+    for (const pm of PAYMENT_METHODS) {
+      expect(pm.id).toBeTruthy();
+      expect(pm.name).toBeTruthy();
+      expect(pm.icon).toBeTruthy();
+      expect(pm.color).toBeTruthy();
+    }
+  });
+});
+
 describe("expense calculations", () => {
   const mockExpenses: Expense[] = [
-    { id: "1", amount: 100, description: "Lunch", categoryId: "food", date: "2026-04-01", createdAt: "2026-04-01T12:00:00Z" },
-    { id: "2", amount: 50, description: "Taxi", categoryId: "transport", date: "2026-04-01", createdAt: "2026-04-01T14:00:00Z" },
-    { id: "3", amount: 200, description: "Groceries", categoryId: "food", date: "2026-04-02", createdAt: "2026-04-02T10:00:00Z" },
-    { id: "4", amount: 75, description: "Medicine", categoryId: "health", date: "2026-04-15", createdAt: "2026-04-15T09:00:00Z" },
+    { id: "1", amount: 100, description: "Lunch", categoryId: "food", date: "2026-04-01", createdAt: "2026-04-01T12:00:00Z", paymentMethod: "cash" },
+    { id: "2", amount: 50, description: "Taxi", categoryId: "transport", date: "2026-04-01", createdAt: "2026-04-01T14:00:00Z", paymentMethod: "credit" },
+    { id: "3", amount: 200, description: "Groceries", categoryId: "food", date: "2026-04-02", createdAt: "2026-04-02T10:00:00Z", paymentMethod: "debit" },
+    { id: "4", amount: 75, description: "Medicine", categoryId: "health", date: "2026-04-15", createdAt: "2026-04-15T09:00:00Z", paymentMethod: "cash" },
   ];
 
   function getExpensesByPeriod(expenses: Expense[], start: string, end: string) {

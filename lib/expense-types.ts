@@ -1,5 +1,24 @@
 // Types for GastoFácil expense tracking
 
+export type PaymentMethod = "cash" | "credit" | "debit";
+
+export interface PaymentMethodInfo {
+  id: PaymentMethod;
+  name: string;
+  icon: string;
+  color: string;
+}
+
+export const PAYMENT_METHODS: PaymentMethodInfo[] = [
+  { id: "cash", name: "Efectivo", icon: "payments", color: "#2ECC71" },
+  { id: "credit", name: "Tarjeta de crédito", icon: "credit-card", color: "#E74C3C" },
+  { id: "debit", name: "Tarjeta de débito", icon: "account-balance-wallet", color: "#3498DB" },
+];
+
+export function getPaymentMethodById(id: PaymentMethod): PaymentMethodInfo {
+  return PAYMENT_METHODS.find((p) => p.id === id) ?? PAYMENT_METHODS[0];
+}
+
 export type CategoryId =
   | "food"
   | "transport"
@@ -26,6 +45,7 @@ export interface Expense {
   categoryId: CategoryId;
   date: string; // ISO date string YYYY-MM-DD
   receiptImageUrl?: string;
+  paymentMethod: PaymentMethod;
   createdAt: string; // ISO date string
 }
 

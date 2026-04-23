@@ -47,6 +47,7 @@ Extrae la información del recibo y devuelve un JSON con estos campos:
 - description: string (nombre del establecimiento o descripción del gasto, máximo 50 caracteres)
 - categoryId: string (una de: food, transport, home, health, entertainment, shopping, education, work, travel, other)
 - date: string (fecha en formato YYYY-MM-DD, si no se puede determinar usa la fecha de hoy)
+- paymentMethod: string (uno de: cash, credit, debit - basado en si el recibo menciona efectivo, tarjeta de crédito o débito; si no se puede determinar usa cash)
 - confidence: número del 0 al 1 indicando qué tan seguro estás de la extracción
 
 Categorías disponibles:
@@ -82,6 +83,7 @@ Si no puedes leer el recibo claramente, devuelve los campos que puedas con confi
             description: parsed.description ?? null,
             categoryId: parsed.categoryId ?? null,
             date: parsed.date ?? new Date().toISOString().split("T")[0],
+            paymentMethod: parsed.paymentMethod ?? "cash",
             confidence: parsed.confidence ?? 0.5,
             receiptImageUrl: url,
           };
@@ -92,6 +94,7 @@ Si no puedes leer el recibo claramente, devuelve los campos que puedas con confi
             description: null,
             categoryId: null,
             date: new Date().toISOString().split("T")[0],
+            paymentMethod: "cash",
             confidence: 0,
             receiptImageUrl: null,
           };

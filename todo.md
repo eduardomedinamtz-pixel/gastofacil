@@ -55,3 +55,14 @@
 ## Exportación
 - [x] Exportar a CSV
 - [x] Compartir resumen via Share API
+
+## Método de Pago
+- [x] Agregar tipo PaymentMethod a expense-types.ts
+- [x] Actualizar interfaz Expense con campo paymentMethod
+- [x] Actualizar contexto para filtrar/agrupar por método de pago
+- [x] Agregar selector de método de pago en pantalla Agregar Gasto
+- [x] Mostrar método de pago en Historial
+- [x] Agregar filtro por método de pago en Historial
+- [x] Mostrar desglose por método de pago en Dashboard
+- [x] Actualizar OCR para detectar método de pago del recibo
+- [x] Actualizar exportación CSV con columna de método de pago
