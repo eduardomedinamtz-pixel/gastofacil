@@ -1,12 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Expense, CategoryId } from "./expense-types";
 import { trpc } from "./trpc";
 import { useSharedAuth } from "@/lib/auth-context";
 
 const STORAGE_KEY = "@gastofacil_expenses";
-// Eliminamos la llave de migración para que siempre intente migrar al autenticarse
-// La deduplicación se hace por ID en el servidor
 
 interface ExpenseState {
   expenses: Expense[];
@@ -58,6 +56,7 @@ interface ExpenseContextValue {
   getExpensesByCategory: (startDate: string, endDate: string) => Record<CategoryId, number>;
   getExpensesByDay: (startDate: string, endDate: string) => Record<string, number>;
   refetchCloud: () => void;
+  forceMigrate: () => Promise<void>;
 }
 
 const ExpenseContext = createContext<ExpenseContextValue | null>(null);
@@ -66,11 +65,30 @@ function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function mapCloudToExpense(r: any): Expense {
+  return {
+    id: r.id,
+    amount: r.amount,
+    currency: (r.currency as "MXN" | "USD") ?? "MXN",
+    amountMXN: r.amountMXN,
+    exchangeRate: r.exchangeRate,
+    description: r.description,
+    categoryId: r.categoryId as any,
+    date: r.date,
+    paymentMethod: (r.paymentMethod as any) ?? "cash",
+    receiptImageUrl: r.receiptImageUrl,
+    createdAt: r.createdAt ?? new Date().toISOString(),
+  };
+}
+
 export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(expenseReducer, { expenses: [], loading: true, syncing: false });
   const { user, isAuthenticated } = useSharedAuth();
   const isCloud = isAuthenticated && !!user;
-  const migrationAttemptedRef = useRef(false);
+
+  // Track local expenses loaded from AsyncStorage (for migration)
+  const [localExpenses, setLocalExpenses] = useState<Expense[] | null>(null);
+  const migrationDoneRef = useRef(false);
 
   // tRPC queries/mutations
   const cloudQuery = trpc.expensesSync.getAll.useQuery(undefined, {
@@ -82,59 +100,67 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   const deleteMutation = trpc.expensesSync.delete.useMutation();
   const bulkCreateMutation = trpc.expensesSync.bulkCreate.useMutation();
 
-  // Cargar datos locales cuando NO está autenticado
+  // Always load local expenses into state for reference
+  useEffect(() => {
+    AsyncStorage.getItem(STORAGE_KEY).then((stored) => {
+      const parsed: Expense[] = stored ? JSON.parse(stored) : [];
+      setLocalExpenses(parsed);
+      // If not in cloud mode, show local data
+      if (!isCloud) {
+        dispatch({ type: "SET_EXPENSES", payload: parsed });
+      }
+    });
+  }, []);
+
+  // When switching to local mode, show local data
+  useEffect(() => {
+    if (!isCloud && localExpenses !== null) {
+      dispatch({ type: "SET_EXPENSES", payload: localExpenses });
+    }
+  }, [isCloud, localExpenses]);
+
+  // When cloud data arrives, update state
+  useEffect(() => {
+    if (!isCloud || !cloudQuery.data) return;
+    const cloudExpenses = cloudQuery.data.map(mapCloudToExpense);
+    dispatch({ type: "SET_EXPENSES", payload: cloudExpenses });
+  }, [isCloud, cloudQuery.data]);
+
+  // Migration: run once when BOTH cloud data AND local data are available
+  useEffect(() => {
+    if (!isCloud) return;
+    if (migrationDoneRef.current) return;
+    if (cloudQuery.isLoading || cloudQuery.data === undefined) return;
+    if (localExpenses === null) return;
+
+    // Both are ready — attempt migration
+    migrationDoneRef.current = true;
+    const cloudExpenses = cloudQuery.data.map(mapCloudToExpense);
+    runMigration(cloudExpenses, localExpenses);
+  }, [isCloud, cloudQuery.isLoading, cloudQuery.data, localExpenses]);
+
+  // Reset migration flag when user logs out
   useEffect(() => {
     if (!isCloud) {
-      loadLocal();
+      migrationDoneRef.current = false;
     }
   }, [isCloud]);
 
-  // Cuando llegan datos de la nube, actualizar estado y migrar si es necesario
-  useEffect(() => {
-    if (!isCloud || !cloudQuery.data) return;
+  const runMigration = async (cloudExpenses: Expense[], local: Expense[]) => {
+    if (local.length === 0) return;
 
-    const cloudExpenses: Expense[] = cloudQuery.data.map((r) => ({
-      id: r.id,
-      amount: r.amount,
-      currency: (r.currency as "MXN" | "USD") ?? "MXN",
-      amountMXN: r.amountMXN,
-      exchangeRate: r.exchangeRate,
-      description: r.description,
-      categoryId: r.categoryId as any,
-      date: r.date,
-      paymentMethod: (r.paymentMethod as any) ?? "cash",
-      receiptImageUrl: r.receiptImageUrl,
-      createdAt: new Date().toISOString(),
-    }));
+    const cloudIds = new Set(cloudExpenses.map((e) => e.id));
+    const toMigrate = local.filter((e) => !cloudIds.has(e.id));
 
-    dispatch({ type: "SET_EXPENSES", payload: cloudExpenses });
-
-    // Intentar migración solo una vez por sesión
-    if (!migrationAttemptedRef.current) {
-      migrationAttemptedRef.current = true;
-      migrateLocalToCloud(cloudExpenses);
+    if (toMigrate.length === 0) {
+      console.log("[Migration] No hay gastos nuevos para migrar.");
+      return;
     }
-  }, [isCloud, cloudQuery.data]);
 
-  // Migrar datos locales a la nube — sin llave de bloqueo permanente
-  // La deduplicación se hace comparando IDs con los que ya están en la nube
-  const migrateLocalToCloud = async (cloudExpenses: Expense[]) => {
+    console.log(`[Migration] Migrando ${toMigrate.length} gastos locales a la nube...`);
+    dispatch({ type: "SET_SYNCING", payload: true });
+
     try {
-      const stored = await AsyncStorage.getItem(STORAGE_KEY);
-      if (!stored) return;
-
-      const localExpenses: Expense[] = JSON.parse(stored);
-      if (localExpenses.length === 0) return;
-
-      // Solo migrar los que NO existen en la nube (deduplicación por ID)
-      const cloudIds = new Set(cloudExpenses.map((e) => e.id));
-      const toMigrate = localExpenses.filter((e) => !cloudIds.has(e.id));
-
-      if (toMigrate.length === 0) return;
-
-      console.log(`[Migration] Migrando ${toMigrate.length} gastos locales a la nube...`);
-      dispatch({ type: "SET_SYNCING", payload: true });
-
       await bulkCreateMutation.mutateAsync(
         toMigrate.map((e) => ({
           id: e.id,
@@ -149,32 +175,47 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
           receiptImageUrl: e.receiptImageUrl,
         }))
       );
-
-      console.log(`[Migration] Migración completada: ${toMigrate.length} gastos subidos.`);
-      dispatch({ type: "SET_SYNCING", payload: false });
-
-      // Refrescar datos de la nube para mostrar los recién migrados
+      console.log(`[Migration] Completada: ${toMigrate.length} gastos subidos.`);
       cloudQuery.refetch();
     } catch (err) {
-      console.warn("[Migration] Error migrando datos locales:", err);
+      console.warn("[Migration] Error:", err);
+      // Allow retry on next session
+      migrationDoneRef.current = false;
+    } finally {
       dispatch({ type: "SET_SYNCING", payload: false });
     }
   };
 
+  // Manual force migration (for the "Sincronizar ahora" button)
+  const forceMigrate = useCallback(async () => {
+    if (!isCloud) return;
+    migrationDoneRef.current = false;
+    dispatch({ type: "SET_SYNCING", payload: true });
+    try {
+      const result = await cloudQuery.refetch();
+      const cloudExpenses = (result.data ?? []).map(mapCloudToExpense);
+      const stored = await AsyncStorage.getItem(STORAGE_KEY);
+      const local: Expense[] = stored ? JSON.parse(stored) : [];
+      migrationDoneRef.current = true;
+      await runMigration(cloudExpenses, local);
+    } finally {
+      dispatch({ type: "SET_SYNCING", payload: false });
+    }
+  }, [isCloud, cloudQuery]);
+
   const loadLocal = async () => {
     try {
       const stored = await AsyncStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        dispatch({ type: "SET_EXPENSES", payload: JSON.parse(stored) });
-      } else {
-        dispatch({ type: "SET_LOADING", payload: false });
-      }
+      const parsed: Expense[] = stored ? JSON.parse(stored) : [];
+      setLocalExpenses(parsed);
+      dispatch({ type: "SET_EXPENSES", payload: parsed });
     } catch {
       dispatch({ type: "SET_LOADING", payload: false });
     }
   };
 
   const saveLocal = async (expenses: Expense[]) => {
+    setLocalExpenses(expenses);
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
   };
 
@@ -329,6 +370,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
         getExpensesByCategory,
         getExpensesByDay,
         refetchCloud,
+        forceMigrate,
       }}
     >
       {children}

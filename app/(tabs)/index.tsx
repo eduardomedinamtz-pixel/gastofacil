@@ -51,7 +51,7 @@ function getMonthName() {
 export default function HomeScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { expenses, loading, syncing, isCloud, getExpensesByPeriod, getTotalByPeriod, getExpensesByDay } = useExpenses();
+  const { expenses, loading, syncing, isCloud, getExpensesByPeriod, getTotalByPeriod, getExpensesByDay, forceMigrate } = useExpenses();
   const { isAuthenticated, refresh } = useSharedAuth();
 
   const { start, end } = getMonthRange();
@@ -217,16 +217,28 @@ export default function HomeScreen() {
                 </View>
                 {/* Indicador de sincronización / login */}
                 {isCloud ? (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <TouchableOpacity
+                    onPress={forceMigrate}
+                    disabled={syncing}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      backgroundColor: "rgba(255,255,255,0.2)",
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 20,
+                    }}
+                  >
                     {syncing ? (
                       <ActivityIndicator size="small" color="rgba(255,255,255,0.9)" />
                     ) : (
-                      <MaterialIcons name="cloud-done" size={20} color="rgba(255,255,255,0.9)" />
+                      <MaterialIcons name="cloud-sync" size={16} color="rgba(255,255,255,0.9)" />
                     )}
-                    <Text style={{ color: "rgba(255,255,255,0.8)", fontSize: 11 }}>
+                    <Text style={{ color: "rgba(255,255,255,0.9)", fontSize: 11, fontWeight: "600" }}>
                       {syncing ? "Sincronizando..." : "En la nube"}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 ) : (
                   <TouchableOpacity
                     onPress={() => startOAuthLogin(() => { refresh(); })}
