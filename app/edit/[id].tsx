@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { DatePicker } from "@/components/date-picker";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
 import {
@@ -390,14 +391,11 @@ export default function EditExpenseScreen() {
 
         {/* Date */}
         <View style={styles.section}>
-          <Text style={styles.label}>Fecha</Text>
-          <TextInput
-            style={styles.textInput}
+          <Text style={styles.label}>Fecha de la operación</Text>
+          <DatePicker
             value={date}
-            onChangeText={setDate}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={colors.muted}
-            returnKeyType="done"
+            onChange={setDate}
+            maxDate={new Date()}
           />
         </View>
       </ScrollView>

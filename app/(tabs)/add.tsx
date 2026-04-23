@@ -20,6 +20,7 @@ import { useColors } from "@/hooks/use-colors";
 import { IconSymbol } from "@/components/ui/icon-symbol";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { trpc } from "@/lib/trpc";
+import { DatePicker } from "@/components/date-picker";
 
 export default function AddExpenseScreen() {
   const colors = useColors();
@@ -414,14 +415,11 @@ export default function AddExpenseScreen() {
 
         {/* Date */}
         <View style={styles.section}>
-          <Text style={styles.label}>Fecha</Text>
-          <TextInput
-            style={styles.textInput}
+          <Text style={styles.label}>Fecha de la operación</Text>
+          <DatePicker
             value={date}
-            onChangeText={setDate}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={colors.muted}
-            returnKeyType="done"
+            onChange={setDate}
+            maxDate={new Date()}
           />
         </View>
       </ScrollView>

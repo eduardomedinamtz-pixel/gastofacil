@@ -73,3 +73,9 @@
 - [x] Agregar botón de editar en cada ítem del Historial
 - [x] Conectar navegación con parámetro de ID del gasto
 - [x] Actualizar tests para cubrir updateExpense
+
+## Corrección de Fecha de Operación
+- [x] Revisar campo de fecha en formulario de agregar gasto
+- [x] Implementar selector de calendario visual en formulario de agregar
+- [x] Implementar selector de calendario visual en formulario de editar
+- [x] Asegurar que el OCR use la fecha del recibo (no la de hoy) cuando la detecta
