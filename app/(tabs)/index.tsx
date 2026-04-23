@@ -11,6 +11,8 @@ import {
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
+import { useAuth } from "@/hooks/use-auth";
+import { startOAuthLogin } from "@/constants/oauth";
 import { getCategoryById, CATEGORIES, Expense } from "@/lib/expense-types";
 import { useColors } from "@/hooks/use-colors";
 import { IconSymbol } from "@/components/ui/icon-symbol";
@@ -49,7 +51,8 @@ function getMonthName() {
 export default function HomeScreen() {
   const colors = useColors();
   const router = useRouter();
-  const { expenses, loading, getExpensesByPeriod, getTotalByPeriod, getExpensesByDay } = useExpenses();
+  const { expenses, loading, syncing, isCloud, getExpensesByPeriod, getTotalByPeriod, getExpensesByDay } = useExpenses();
+  const { isAuthenticated } = useAuth();
 
   const { start, end } = getMonthRange();
   const totalMonth = getTotalByPeriod(start, end);
@@ -207,8 +210,43 @@ export default function HomeScreen() {
           <>
             {/* Header */}
             <View style={styles.header}>
-              <Text style={styles.headerTitle}>Resumen del mes</Text>
-              <Text style={styles.headerMonth}>{getMonthName()}</Text>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <View>
+                  <Text style={styles.headerTitle}>Resumen del mes</Text>
+                  <Text style={styles.headerMonth}>{getMonthName()}</Text>
+                </View>
+                {/* Indicador de sincronización / login */}
+                {isCloud ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    {syncing ? (
+                      <ActivityIndicator size="small" color="rgba(255,255,255,0.9)" />
+                    ) : (
+                      <MaterialIcons name="cloud-done" size={20} color="rgba(255,255,255,0.9)" />
+                    )}
+                    <Text style={{ color: "rgba(255,255,255,0.8)", fontSize: 11 }}>
+                      {syncing ? "Sincronizando..." : "En la nube"}
+                    </Text>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    onPress={startOAuthLogin}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      backgroundColor: "rgba(255,255,255,0.2)",
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 20,
+                    }}
+                  >
+                    <MaterialIcons name="cloud-off" size={16} color="rgba(255,255,255,0.9)" />
+                    <Text style={{ color: "rgba(255,255,255,0.9)", fontSize: 11, fontWeight: "600" }}>
+                      Activar nube
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
 
             {/* Total Card */}

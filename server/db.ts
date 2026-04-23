@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, expenses, InsertExpense } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,43 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// ─── Gastos ───────────────────────────────────────────────────────────────────
+
+export async function getUserExpenses(userId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(expenses)
+    .where(eq(expenses.userId, userId))
+    .orderBy(desc(expenses.date), desc(expenses.createdAt));
+}
+
+export async function createExpense(data: InsertExpense) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.insert(expenses).values(data);
+  return data.id;
+}
+
+export async function updateExpenseById(id: string, data: Partial<InsertExpense>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db
+    .update(expenses)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(expenses.id, id));
+}
+
+export async function deleteExpenseById(id: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  await db.delete(expenses).where(eq(expenses.id, id));
+}
+
+export async function bulkCreateExpenses(items: InsertExpense[]) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  if (items.length === 0) return;
+  await db.insert(expenses).values(items).onDuplicateKeyUpdate({ set: { updatedAt: new Date() } });
+}

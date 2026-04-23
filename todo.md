@@ -115,3 +115,13 @@
 - [x] Permitir eliminar ítems no deseados antes de confirmar
 - [x] Botón "Guardar todos" que registra todos los gastos confirmados
 - [x] Integrar flujo en el formulario de agregar gasto
+
+## Sincronización en la Nube
+- [x] Crear esquema de base de datos PostgreSQL para gastos
+- [x] Ejecutar migración de base de datos
+- [x] Implementar endpoints tRPC: getAll, create, update, delete, bulkCreate
+- [x] Actualizar contexto para usar API en la nube cuando autenticado, AsyncStorage cuando no
+- [x] Migrar datos locales existentes a la nube al primer inicio (bulkCreate)
+- [x] Mantener AsyncStorage como fallback cuando no hay autenticación
+- [x] Agregar indicador de sincronización en la pantalla Home
+- [x] Agregar botón "Activar nube" con OAuth cuando no está autenticado
