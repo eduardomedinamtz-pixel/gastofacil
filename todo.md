@@ -107,3 +107,11 @@
 - [x] Agregar selector de período (día/mes/año específico) en el historial
 - [x] Navegación con flechas anterior/siguiente para cambiar el período seleccionado
 - [x] Mostrar total del período seleccionado en el historial
+
+## Múltiples Gastos por Recibo
+- [x] Actualizar endpoint OCR para devolver array de gastos detectados
+- [x] Crear pantalla de revisión de múltiples gastos (/review-receipt)
+- [x] Permitir editar cada gasto individual (monto, descripción, categoría, método de pago)
+- [x] Permitir eliminar ítems no deseados antes de confirmar
+- [x] Botón "Guardar todos" que registra todos los gastos confirmados
+- [x] Integrar flujo en el formulario de agregar gasto

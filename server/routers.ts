@@ -135,6 +135,98 @@ Si no puedes leer el recibo claramente, devuelve los campos que puedas con confi
           };
         }
       }),
+    processReceiptMultiple: publicProcedure
+      .input(
+        z.object({
+          imageBase64: z.string(),
+          mimeType: z.string().default("image/jpeg"),
+        })
+      )
+      .mutation(async ({ input }) => {
+        try {
+          // Upload image to S3
+          const buffer = Buffer.from(input.imageBase64, "base64");
+          const fileName = `receipts/${Date.now()}.jpg`;
+          const { url } = await storagePut(fileName, buffer, input.mimeType);
+          const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? "http://localhost:3000";
+          const imageUrl = url.startsWith("http") ? url : `${baseUrl}${url}`;
+
+          const response = await invokeLLM({
+            messages: [
+              {
+                role: "system",
+                content: `Eres un asistente experto en analizar recibos y facturas con múltiples productos o servicios.
+Analiza la imagen y extrae TODOS los gastos o ítems individuales que aparecen.
+Devuelve un JSON con este formato exacto:
+{
+  "items": [
+    {
+      "amount": number,
+      "description": string (nombre del producto/servicio, máximo 50 caracteres),
+      "categoryId": string,
+      "date": string (YYYY-MM-DD),
+      "paymentMethod": string (cash/credit/debit)
+    }
+  ],
+  "receiptTotal": number (total del recibo si aparece),
+  "confidence": number (0-1)
+}
+
+Categorías disponibles:
+- food: restaurantes, supermercados, comida, bebidas
+- transport: gasolina, taxi, uber, transporte público, estacionamiento
+- home: renta, servicios, agua, luz, gas, internet, muebles
+- health: farmacia, médico, hospital, laboratorio
+- entertainment: cine, streaming, juegos, conciertos
+- shopping: ropa, tiendas departamentales, accesorios
+- education: libros, cursos, colegiatura
+- work: papelería, herramientas, suministros de oficina
+- travel: hotel, avión, turismo
+- tech: electrónicos, gadgets, computadoras, teléfonos, software, suscripciones digitales
+- other: cualquier otra cosa
+
+Si el recibo es de un solo establecimiento con múltiples productos, crea un ítem por cada producto.
+Si es una foto con varios recibos distintos, crea un ítem por cada recibo.
+Si solo hay un gasto, devuelve un array con un solo elemento.
+El método de pago aplica igual para todos los ítems del mismo recibo.`,
+              },
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: "Analiza este recibo y extrae todos los gastos individuales:" },
+                  { type: "image_url", image_url: { url: imageUrl, detail: "high" } },
+                ],
+              },
+            ],
+            response_format: { type: "json_object" },
+          });
+
+          const content = response.choices[0].message.content;
+          const parsed = JSON.parse(typeof content === "string" ? content : JSON.stringify(content));
+
+          const today = new Date();
+          const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+          const items = (parsed.items ?? []).map((item: any, idx: number) => ({
+            id: `preview-${Date.now()}-${idx}`,
+            amount: item.amount ? Number(item.amount) : 0,
+            description: item.description ?? "",
+            categoryId: item.categoryId ?? "other",
+            date: item.date ?? todayStr,
+            paymentMethod: item.paymentMethod ?? "cash",
+          }));
+
+          return {
+            items,
+            receiptTotal: parsed.receiptTotal ?? null,
+            confidence: parsed.confidence ?? 0.5,
+            receiptImageUrl: url,
+          };
+        } catch (error) {
+          console.error("Error processing multi-receipt:", error);
+          return { items: [], receiptTotal: null, confidence: 0, receiptImageUrl: null };
+        }
+      }),
   }),
 });
 

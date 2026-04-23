@@ -39,12 +39,68 @@ export default function AddExpenseScreen() {
   const [isSaving, setIsSaving] = useState(false);
 
   const processReceiptMutation = trpc.expenses.processReceipt.useMutation();
+  const processReceiptMultipleMutation = trpc.expenses.processReceiptMultiple.useMutation();
   const exchangeRateQuery = trpc.currency.getRate.useQuery(undefined, {
     staleTime: 3600_000, // 1 hora
     retry: 1,
   });
 
   const usdToMxn = exchangeRateQuery.data?.usdToMxn ?? 17.33;
+
+  // Flujo de múltiples gastos: escanea y navega a pantalla de revisión
+  const handleScanMultiple = async (useCamera: boolean) => {
+    try {
+      let result: ImagePicker.ImagePickerResult;
+      if (useCamera) {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== "granted") {
+          Alert.alert("Permiso requerido", "Necesitamos acceso a la cámara para escanear recibos.");
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync({ mediaTypes: "images", allowsEditing: false, quality: 0.85, base64: true });
+      } else {
+        result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: "images", allowsEditing: false, quality: 0.85, base64: true });
+      }
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      setReceiptImage(asset.uri);
+      setIsProcessing(true);
+      try {
+        const base64 = asset.base64;
+        if (!base64) { Alert.alert("Error", "No se pudo leer la imagen."); return; }
+        const multiResult = await processReceiptMultipleMutation.mutateAsync({ imageBase64: base64, mimeType: "image/jpeg" });
+        if (!multiResult.items || multiResult.items.length === 0) {
+          Alert.alert("Sin resultados", "No se detectaron gastos en la imagen. Intenta con una foto más clara.");
+          return;
+        }
+        // Navegar a la pantalla de revisión con los ítems detectados
+        router.push({
+          pathname: "/review-receipt",
+          params: {
+            itemsJson: JSON.stringify(multiResult.items),
+            receiptImageUrl: multiResult.receiptImageUrl ?? "",
+            receiptTotal: multiResult.receiptTotal ? String(multiResult.receiptTotal) : "",
+          },
+        });
+      } catch {
+        Alert.alert("Error al procesar", "No pudimos extraer los datos automáticamente. Intenta de nuevo.");
+      } finally {
+        setIsProcessing(false);
+        setReceiptImage(null);
+      }
+    } catch {
+      Alert.alert("Error", "No se pudo acceder a la cámara o galería.");
+    }
+  };
+
+  const showMultipleOptions = () => {
+    if (Platform.OS === "web") { handleScanMultiple(false); return; }
+    Alert.alert("Escanear Recibo (Múltiples Gastos)", "¿Cómo deseas agregar el recibo?", [
+      { text: "Tomar foto", onPress: () => handleScanMultiple(true) },
+      { text: "Elegir de galería", onPress: () => handleScanMultiple(false) },
+      { text: "Cancelar", style: "cancel" },
+    ]);
+  };
 
   const handleScanReceipt = async (useCamera: boolean) => {
     try {
@@ -457,10 +513,27 @@ export default function AddExpenseScreen() {
               </TouchableOpacity>
             </View>
           ) : (
-            <TouchableOpacity style={styles.scanButton} onPress={showImageOptions} activeOpacity={0.7}>
-              <IconSymbol name="camera.fill" size={20} color={colors.primary} />
-              <Text style={styles.scanButtonText}>Escanear Recibo con IA</Text>
-            </TouchableOpacity>
+            <View style={{ gap: 10 }}>
+              <TouchableOpacity style={styles.scanButton} onPress={showImageOptions} activeOpacity={0.7}>
+                <IconSymbol name="camera.fill" size={20} color={colors.primary} />
+                <Text style={styles.scanButtonText}>Escanear Recibo (1 gasto)</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.scanButton, { borderColor: colors.warning ?? "#F59E0B" }]}
+                onPress={showMultipleOptions}
+                activeOpacity={0.7}
+                disabled={isProcessing}
+              >
+                {isProcessing ? (
+                  <ActivityIndicator size="small" color={colors.warning ?? "#F59E0B"} />
+                ) : (
+                  <MaterialIcons name="receipt-long" size={20} color={colors.warning ?? "#F59E0B"} />
+                )}
+                <Text style={[styles.scanButtonText, { color: colors.warning ?? "#F59E0B" }]}>
+                  {isProcessing ? "Analizando..." : "Escanear Recibo (múltiples gastos)"}
+                </Text>
+              </TouchableOpacity>
+            </View>
           )}
         </View>
 
