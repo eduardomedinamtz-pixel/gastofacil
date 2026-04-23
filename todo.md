@@ -101,3 +101,9 @@
 - [x] Agregar categoría Tecnología con ícono y color a CATEGORIES
 - [x] Actualizar el servidor OCR para reconocer la categoría "tech"
 - [x] Agregar emoji de tecnología en getCategoryEmoji de add.tsx y edit/[id].tsx
+
+## Mejoras al Historial
+- [x] Corregir layout de filtros de categorías (segunda línea oculta)
+- [x] Agregar selector de período (día/mes/año específico) en el historial
+- [x] Navegación con flechas anterior/siguiente para cambiar el período seleccionado
+- [x] Mostrar total del período seleccionado en el historial
