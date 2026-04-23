@@ -95,3 +95,9 @@
 - [x] Mostrar tipo de cambio actual en la app al seleccionar USD
 - [x] Usar amountMXN para todos los cálculos de totales y gráficas
 - [x] Actualizar exportación CSV con columnas de moneda original y equivalente MXN
+
+## Nueva Categoría: Tecnología
+- [x] Agregar "tech" a CategoryId en expense-types.ts
+- [x] Agregar categoría Tecnología con ícono y color a CATEGORIES
+- [x] Actualizar el servidor OCR para reconocer la categoría "tech"
+- [x] Agregar emoji de tecnología en getCategoryEmoji de add.tsx y edit/[id].tsx

@@ -79,7 +79,7 @@ export const appRouter = router({
 Extrae la información del recibo y devuelve un JSON con estos campos:
 - amount: número (monto total del recibo, solo el número sin símbolo de moneda)
 - description: string (nombre del establecimiento o descripción del gasto, máximo 50 caracteres)
-- categoryId: string (una de: food, transport, home, health, entertainment, shopping, education, work, travel, other)
+- categoryId: string (una de: food, transport, home, health, entertainment, shopping, education, work, travel, tech, other)
 - date: string (fecha en formato YYYY-MM-DD, si no se puede determinar usa la fecha de hoy)
 - paymentMethod: string (uno de: cash, credit, debit - basado en si el recibo menciona efectivo, tarjeta de crédito o débito; si no se puede determinar usa cash)
 - confidence: número del 0 al 1 indicando qué tan seguro estás de la extracción
@@ -90,10 +90,11 @@ Categorías disponibles:
 - home: renta, servicios, agua, luz, gas, internet, muebles
 - health: farmacia, médico, hospital, laboratorio
 - entertainment: cine, streaming, juegos, conciertos
-- shopping: ropa, electrónicos, tiendas departamentales
+- shopping: ropa, tiendas departamentales, accesorios
 - education: libros, cursos, colegiatura
-- work: papelería, herramientas, software
+- work: papelaría, herramientas, suministros de oficina
 - travel: hotel, avión, turismo
+- tech: electrónicos, gadgets, computadoras, teléfonos, software, suscripciones digitales (Netflix, Spotify, Adobe, etc.)
 - other: cualquier otra cosa
 
 Si no puedes leer el recibo claramente, devuelve los campos que puedas con confidence bajo.`,

@@ -47,6 +47,7 @@ export type CategoryId =
   | "education"
   | "work"
   | "travel"
+  | "tech"
   | "other";
 
 export interface Category {
@@ -88,6 +89,7 @@ export const CATEGORIES: Category[] = [
   { id: "education", name: "Educación", icon: "school", color: "#98D8C8" },
   { id: "work", name: "Trabajo", icon: "work", color: "#F7DC6F" },
   { id: "travel", name: "Viajes", icon: "flight", color: "#82E0AA" },
+  { id: "tech", name: "Tecnología", icon: "devices", color: "#5B8DEF" },
   { id: "other", name: "Otros", icon: "category", color: "#AEB6BF" },
 ];
 

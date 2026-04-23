@@ -550,6 +550,7 @@ function getCategoryEmoji(id: CategoryId): string {
     education: "📚",
     work: "💼",
     travel: "✈️",
+    tech: "💻",
     other: "📌",
   };
   return map[id] ?? "📌";
