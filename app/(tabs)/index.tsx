@@ -11,7 +11,7 @@ import {
 import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { useExpenses } from "@/lib/expense-context";
-import { useAuth } from "@/hooks/use-auth";
+import { useSharedAuth } from "@/lib/auth-context";
 import { startOAuthLogin } from "@/constants/oauth";
 import { getCategoryById, CATEGORIES, Expense } from "@/lib/expense-types";
 import { useColors } from "@/hooks/use-colors";
@@ -52,7 +52,7 @@ export default function HomeScreen() {
   const colors = useColors();
   const router = useRouter();
   const { expenses, loading, syncing, isCloud, getExpensesByPeriod, getTotalByPeriod, getExpensesByDay } = useExpenses();
-  const { isAuthenticated, refresh } = useAuth();
+  const { isAuthenticated, refresh } = useSharedAuth();
 
   const { start, end } = getMonthRange();
   const totalMonth = getTotalByPeriod(start, end);

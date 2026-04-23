@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useReducer, u
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Expense, CategoryId } from "./expense-types";
 import { trpc } from "./trpc";
-import { useAuth } from "@/hooks/use-auth";
+import { useSharedAuth } from "@/lib/auth-context";
 
 const STORAGE_KEY = "@gastofacil_expenses";
 // Eliminamos la llave de migración para que siempre intente migrar al autenticarse
@@ -68,7 +68,7 @@ function generateId(): string {
 
 export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(expenseReducer, { expenses: [], loading: true, syncing: false });
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useSharedAuth();
   const isCloud = isAuthenticated && !!user;
   const migrationAttemptedRef = useRef(false);
 

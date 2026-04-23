@@ -135,3 +135,8 @@
 - [x] Revisar cómo se muestra el botón "Activar nube" en index.tsx
 - [x] Verificar que el flujo OAuth funcione en Expo Go (deep link callback)
 - [x] Corregir el flujo de login en móvil usando openAuthSessionAsync (in-app browser)
+
+## Bug: Datos del móvil no aparecen en la web
+- [x] Diagnosticar por qué los gastos del móvil no se sincronizan aunque la sesión esté activa
+- [x] Corregir la migración de datos locales a la nube (AuthContext compartido para evitar instancias desincronizadas)
+- [x] Verificar que los datos aparezcan en la web después de la corrección
