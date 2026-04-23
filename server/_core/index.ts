@@ -31,6 +31,15 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
 
+  // Request logger for debugging
+  app.use((req, _res, next) => {
+    const auth = req.headers.authorization;
+    const hasBearer = auth?.startsWith('Bearer ');
+    const tokenPreview = hasBearer ? auth!.slice(7, 27) + '...' : 'none';
+    console.log(`[REQUEST] ${req.method} ${req.path} | auth=${hasBearer ? 'Bearer ' + tokenPreview : 'none'} | origin=${req.headers.origin || 'none'}`);
+    next();
+  });
+
   // Enable CORS for all routes - reflect the request origin to support credentials
   app.use((req, res, next) => {
     const origin = req.headers.origin;

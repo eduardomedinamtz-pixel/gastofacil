@@ -3,6 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Expense, CategoryId } from "./expense-types";
 import { trpc } from "./trpc";
 import { useSharedAuth } from "@/lib/auth-context";
+import * as Auth from "@/lib/_core/auth";
+import { Platform } from "react-native";
 
 const STORAGE_KEY = "@gastofacil_expenses";
 
@@ -94,7 +96,33 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
   const cloudQuery = trpc.expensesSync.getAll.useQuery(undefined, {
     enabled: isCloud,
     staleTime: 30_000,
+    retry: (failureCount, error: any) => {
+      // Don't retry on auth errors
+      if (error?.data?.code === "UNAUTHORIZED" || error?.message?.includes("Please login")) {
+        return false;
+      }
+      return failureCount < 1;
+    },
   });
+
+  // Detect auth errors and clear invalid session token
+  useEffect(() => {
+    const error = cloudQuery.error as any;
+    if (!error) return;
+    const isAuthError =
+      error?.data?.code === "UNAUTHORIZED" ||
+      error?.message?.includes("Please login") ||
+      error?.message?.includes("10001");
+    if (isAuthError && Platform.OS !== "web") {
+      console.warn("[ExpenseContext] Auth error detected — clearing invalid session");
+      Auth.getSessionToken().then((token) => {
+        if (token) {
+          Auth.removeSessionToken();
+          Auth.clearUserInfo();
+        }
+      });
+    }
+  }, [cloudQuery.error]);
   const createMutation = trpc.expensesSync.create.useMutation();
   const updateMutation = trpc.expensesSync.update.useMutation();
   const deleteMutation = trpc.expensesSync.delete.useMutation();

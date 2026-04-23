@@ -4,6 +4,7 @@ import superjson from "superjson";
 import type { AppRouter } from "@/server/routers";
 import { getApiBaseUrl } from "@/constants/oauth";
 import * as Auth from "@/lib/_core/auth";
+import { Platform } from "react-native";
 
 /**
  * tRPC React client for type-safe API calls.
@@ -30,11 +31,22 @@ export function createTRPCClient() {
           return token ? { Authorization: `Bearer ${token}` } : {};
         },
         // Custom fetch to include credentials for cookie-based auth
-        fetch(url, options) {
-          return fetch(url, {
+        // Also handles 401 errors by clearing invalid tokens on native
+        async fetch(url, options) {
+          const response = await fetch(url, {
             ...options,
             credentials: "include",
           });
+          // On native: if we get a 401, the stored token is invalid — clear it
+          if (response.status === 401 && Platform.OS !== "web") {
+            const token = await Auth.getSessionToken();
+            if (token) {
+              console.warn("[tRPC] 401 received with stored token — clearing invalid session");
+              await Auth.removeSessionToken();
+              await Auth.clearUserInfo();
+            }
+          }
+          return response;
         },
       }),
     ],

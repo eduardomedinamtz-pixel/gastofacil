@@ -67,6 +67,15 @@ export async function apiCall<T>(endpoint: string, options: RequestInit = {}): P
       } catch {
         // Not JSON, use text as is
       }
+      // On native: clear invalid session token on 401
+      if (response.status === 401 && Platform.OS !== "web") {
+        const token = await Auth.getSessionToken();
+        if (token) {
+          console.warn("[API] 401 received — clearing invalid session token");
+          await Auth.removeSessionToken();
+          await Auth.clearUserInfo();
+        }
+      }
       throw new Error(errorMessage || `API call failed: ${response.statusText}`);
     }
 

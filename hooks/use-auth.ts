@@ -46,7 +46,7 @@ export function useAuth(options?: UseAuthOptions) {
         return;
       }
 
-      // Native platform: use token-based auth
+      // Native platform: validate token against server
       console.log("[useAuth] Native platform: checking for session token...");
       const sessionToken = await Auth.getSessionToken();
       console.log(
@@ -59,14 +59,34 @@ export function useAuth(options?: UseAuthOptions) {
         return;
       }
 
-      // Use cached user info for native (token validates the session)
-      const cachedUser = await Auth.getUserInfo();
-      console.log("[useAuth] Cached user:", cachedUser);
-      if (cachedUser) {
-        console.log("[useAuth] Using cached user info");
-        setUser(cachedUser);
-      } else {
-        console.log("[useAuth] No cached user, setting user to null");
+      // Validate token against server (catches invalid/expired tokens)
+      try {
+        console.log("[useAuth] Validating token against server...");
+        const apiUser = await Api.getMe();
+        if (apiUser) {
+          const userInfo: Auth.User = {
+            id: apiUser.id,
+            openId: apiUser.openId,
+            name: apiUser.name,
+            email: apiUser.email,
+            loginMethod: apiUser.loginMethod,
+            lastSignedIn: new Date(apiUser.lastSignedIn),
+          };
+          setUser(userInfo);
+          await Auth.setUserInfo(userInfo);
+          console.log("[useAuth] Token validated, user:", userInfo.name);
+        } else {
+          // Server returned no user — token is invalid
+          console.warn("[useAuth] Server returned no user — clearing invalid token");
+          await Auth.removeSessionToken();
+          await Auth.clearUserInfo();
+          setUser(null);
+        }
+      } catch (serverErr) {
+        // Server rejected the token (401) — clear it
+        console.warn("[useAuth] Server rejected token — clearing invalid session");
+        await Auth.removeSessionToken();
+        await Auth.clearUserInfo();
         setUser(null);
       }
     } catch (err) {
@@ -99,24 +119,8 @@ export function useAuth(options?: UseAuthOptions) {
   useEffect(() => {
     console.log("[useAuth] useEffect triggered, autoFetch:", autoFetch, "platform:", Platform.OS);
     if (autoFetch) {
-      if (Platform.OS === "web") {
-        // Web: fetch user from API directly (user will login manually if needed)
-        console.log("[useAuth] Web: fetching user from API...");
-        fetchUser();
-      } else {
-        // Native: check for cached user info first for faster initial load
-        Auth.getUserInfo().then((cachedUser) => {
-          console.log("[useAuth] Native cached user check:", cachedUser);
-          if (cachedUser) {
-            console.log("[useAuth] Native: setting cached user immediately");
-            setUser(cachedUser);
-            setLoading(false);
-          } else {
-            // No cached user, check session token
-            fetchUser();
-          }
-        });
-      }
+      // Always validate against server (handles invalid/expired tokens)
+      fetchUser();
     } else {
       console.log("[useAuth] autoFetch disabled, setting loading to false");
       setLoading(false);

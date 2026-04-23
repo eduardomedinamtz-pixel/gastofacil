@@ -61,6 +61,20 @@ function buildUserResponse(
   };
 }
 
+// In-memory store for mobile OAuth sessions (polling-based flow)
+// Key: sessionId, Value: { sessionToken, user, createdAt }
+const mobileSessions = new Map<string, { sessionToken: string; user: ReturnType<typeof buildUserResponse>; createdAt: number }>();
+
+// Clean up expired sessions every 10 minutes (sessions expire after 10 minutes)
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, value] of mobileSessions.entries()) {
+    if (now - value.createdAt > 10 * 60 * 1000) {
+      mobileSessions.delete(key);
+    }
+  }
+}, 60 * 1000);
+
 export function registerOAuthRoutes(app: Express) {
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
@@ -74,7 +88,7 @@ export function registerOAuthRoutes(app: Express) {
     try {
       const tokenResponse = await sdk.exchangeCodeForToken(code, state);
       const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
-      await syncUser(userInfo);
+      const user = await syncUser(userInfo);
       const sessionToken = await sdk.createSessionToken(userInfo.openId!, {
         name: userInfo.name || "",
         expiresInMs: ONE_YEAR_MS,
@@ -83,8 +97,51 @@ export function registerOAuthRoutes(app: Express) {
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
 
-      // Redirect to the frontend URL (Expo web on port 8081)
-      // Cookie is set with parent domain so it works across both 3000 and 8081 subdomains
+      // Decode state to check if this is a mobile polling flow
+      // Mobile clients encode their sessionId in the state as: "mobile:<sessionId>"
+      let decodedState = "";
+      try {
+        decodedState = Buffer.from(state, "base64").toString("utf-8");
+      } catch {
+        decodedState = state;
+      }
+
+      if (decodedState.startsWith("mobile:")) {
+        // Mobile polling flow: store token in memory, show success page
+        const mobileSessionId = decodedState.slice("mobile:".length);
+        const userResponse = buildUserResponse(user);
+        mobileSessions.set(mobileSessionId, {
+          sessionToken,
+          user: userResponse,
+          createdAt: Date.now(),
+        });
+        console.log("[OAuth] Mobile session stored for polling, sessionId:", mobileSessionId.substring(0, 8) + "...");
+
+        res.setHeader("Content-Type", "text/html");
+        res.send(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>¡Autenticado!</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f0fdf4; }
+    .card { text-align: center; padding: 2rem; background: white; border-radius: 1rem; box-shadow: 0 4px 20px rgba(0,0,0,0.1); max-width: 320px; }
+    h1 { color: #16a34a; font-size: 1.5rem; margin-bottom: 0.5rem; }
+    p { color: #6b7280; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>✓ ¡Autenticado!</h1>
+    <p>Puedes cerrar esta ventana y volver a la app.</p>
+  </div>
+</body>
+</html>`);
+        return;
+      }
+
+      // Web flow: redirect to the frontend URL
       const frontendUrl =
         process.env.EXPO_WEB_PREVIEW_URL ||
         process.env.EXPO_PACKAGER_PROXY_URL ||
@@ -94,6 +151,30 @@ export function registerOAuthRoutes(app: Express) {
       console.error("[OAuth] Callback failed", error);
       res.status(500).json({ error: "OAuth callback failed" });
     }
+  });
+
+  // Mobile polling endpoint: app polls this to get the session token after OAuth
+  app.get("/api/oauth/mobile-poll", (req: Request, res: Response) => {
+    const sessionId = getQueryParam(req, "sessionId");
+    if (!sessionId) {
+      res.status(400).json({ error: "sessionId is required" });
+      return;
+    }
+
+    const session = mobileSessions.get(sessionId);
+    if (!session) {
+      res.json({ status: "pending" });
+      return;
+    }
+
+    // Session found - return token and delete from store
+    mobileSessions.delete(sessionId);
+    console.log("[OAuth] Mobile poll success, returning token");
+    res.json({
+      status: "success",
+      app_session_id: session.sessionToken,
+      user: session.user,
+    });
   });
 
   app.get("/api/oauth/mobile", async (req: Request, res: Response) => {
